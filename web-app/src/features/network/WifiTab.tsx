@@ -1,5 +1,7 @@
 import { useCallback, useEffect, useState } from 'react'
+import { QRCodeSVG } from 'qrcode.react'
 import { api } from '../../data/api'
+import { IEye, IEyeOff, IQr } from '../../icons'
 import type { WifiAll, WifiBand } from '../../types'
 import { Button, Field, Input, Select, Toggle } from '../../ui/controls'
 import { toast, toastError } from '../../ui/feedback'
@@ -239,7 +241,7 @@ function BandCard({
           <>
             <div className="grid grid-cols-2 gap-x-3 gap-y-2">
               <Info label="SSID" value={band.ssid ?? '\u2014'} strong />
-              <Info label={t('Password')} value={band.password ?? '\u2014'} mono />
+              <Secret key={JSON.stringify([band.ssid, band.password, band.security, band.hidden])} band={band} />
               <Info label={t('Channel')} value={configuredChannel === 'auto' ? t('Auto ({channel})', { channel: band.actualChannel ?? band.channel ?? '\u2014' }) : configuredChannel} />
               <Info label={t('Bandwidth')} value={formatBandwidthMode(band.configuredBandwidth)} />
               <Info label={t('Security')} value={band.security ?? '\u2014'} />
@@ -263,6 +265,80 @@ function BandCard({
         )}
       </div>
     </Card>
+  )
+}
+
+const MASK = '••••••••'
+const REVEAL_MS = 30_000
+const QR_MS = 60_000
+
+// Wi-Fi join code (ZXing "WIFI:" format) understood by iOS and Android cameras.
+function joinCode(band: WifiBand): string | null {
+  const security = (band.security ?? '').toLowerCase()
+  const open = !security || security === 'none' || security === 'owe'
+  if (!band.ssid || (!open && (!band.password || band.password === MASK))) return null
+  const esc = (v: string) => v.replace(/([\\;,:"])/g, '\\$1')
+  const type = open ? 'nopass' : security.startsWith('wep') ? 'WEP' : security === 'sae' ? 'SAE' : 'WPA'
+  return `WIFI:T:${type};S:${esc(band.ssid)};${open ? '' : `P:${esc(band.password ?? '')};`}${band.hidden ? 'H:true;' : ''};`
+}
+
+// The password stays masked; showing it or its join code lasts a short while and ends
+// when the page is hidden, so a screen left open does not keep the secret on display.
+function Secret({ band }: { band: WifiBand }) {
+  const [shown, setShown] = useState<{ kind: 'text' | 'qr'; until: number } | null>(null)
+  const [now, setNow] = useState(() => Date.now())
+  useEffect(() => {
+    if (!shown) return
+    const tick = () => {
+      const time = Date.now()
+      if (document.hidden || time >= shown.until) setShown(null)
+      else setNow(time)
+    }
+    const id = window.setInterval(tick, 500)
+    document.addEventListener('visibilitychange', tick)
+    return () => { window.clearInterval(id); document.removeEventListener('visibilitychange', tick) }
+  }, [shown])
+  const code = joinCode(band)
+  const secret = !!band.password && band.password !== MASK
+  const toggle = (kind: 'text' | 'qr') => {
+    const time = Date.now()
+    setNow(time)
+    setShown(shown?.kind === kind ? null : { kind, until: time + (kind === 'qr' ? QR_MS : REVEAL_MS) })
+  }
+  const left = shown ? Math.max(1, Math.ceil((shown.until - now) / 1000)) : 0
+  return (
+    <>
+      <div className="min-w-0">
+        <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Password')}</p>
+        <div className="flex min-w-0 items-center gap-1">
+          <p className="truncate font-mono text-[12px] text-ink2">{!band.password ? '\u2014' : shown?.kind === 'text' ? band.password : MASK}</p>
+          {secret && (
+            <button type="button" className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink3 hover:bg-surface2 hover:text-ink"
+              onClick={() => toggle('text')} aria-pressed={shown?.kind === 'text'} title={shown?.kind === 'text' ? t('Hide password') : t('Show password')}>
+              {shown?.kind === 'text' ? <IEyeOff size={14} /> : <IEye size={14} />}
+            </button>
+          )}
+          {code && (
+            <button type="button" className="grid h-6 w-6 shrink-0 place-items-center rounded-md text-ink3 hover:bg-surface2 hover:text-ink"
+              onClick={() => toggle('qr')} aria-pressed={shown?.kind === 'qr'} title={t('Show join QR code')}>
+              <IQr size={14} />
+            </button>
+          )}
+        </div>
+      </div>
+      {shown && code && shown.kind === 'qr' && (
+        <div className="col-span-2 row-start-4 flex items-center gap-4 rounded-xl bg-surface2/70 p-3">
+          <div className="shrink-0 rounded-lg bg-white p-2">
+            <QRCodeSVG value={code} size={132} level="M" marginSize={0} title={t('Join {ssid}', { ssid: band.ssid ?? '' })} />
+          </div>
+          <div className="min-w-0 space-y-1.5 text-[12px] text-ink2">
+            <p className="text-[13px] font-semibold text-ink">{t('Scan to join {ssid}', { ssid: band.ssid ?? '' })}</p>
+            <p>{t('Point a phone camera at the code. It hides itself in {n} s.', { n: left })}</p>
+            <Button onClick={() => setShown(null)}>{t('Hide')}</Button>
+          </div>
+        </div>
+      )}
+    </>
   )
 }
 

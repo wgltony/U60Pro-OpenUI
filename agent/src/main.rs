@@ -1,6 +1,8 @@
 use crate::process::BoundedCommand;
 mod admin_services;
 mod agent_log;
+mod alerts;
+mod apn_auto;
 mod at_cmd;
 mod auth;
 mod cache;
@@ -26,7 +28,9 @@ mod imei;
 mod lan;
 mod logging;
 mod lpac;
+mod monitor;
 mod network_ext;
+mod orbit;
 mod process;
 mod proxy;
 mod qmi;
@@ -35,6 +39,7 @@ mod screen;
 mod screen_settings;
 mod screen_shortcut;
 mod server;
+mod share;
 mod signal_logger;
 mod sim;
 mod sms;
@@ -131,6 +136,9 @@ fn main() {
     wifi_uplink::start();
     admin_services::start();
     firmware_lock::start();
+    alerts::start();
+    monitor::start(state.clone());
+    apn_auto::start();
     screen::start(state.clone());
 
     usb::remember_boot_composition();

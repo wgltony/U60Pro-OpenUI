@@ -1,5 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { api } from '../../data/api'
+import ScreenLock from './ScreenLock'
+import Wallpaper from './Wallpaper'
+import EarthCard from './EarthCard'
+import ClockCard from './ClockCard'
 import type { DevUISettings, DevUIPageId, ScreenStatus } from '../../types'
 import { Button, Select, Toggle } from '../../ui/controls'
 import { Card, Chip, PageHeader } from '../../ui/primitives'
@@ -104,6 +108,10 @@ export default function DevUIPage() {
         </div>
       </div>
     </Card>
+    <ClockCard />
+    <EarthCard />
+    <ScreenLock />
+    <Wallpaper />
     <Card title={t('Ways to open DevUI')}>
       <div className="divide-y divide-line/10">
         <div className="flex items-start justify-between gap-4 pb-3"><div><p className="text-[13px] font-medium text-ink">{t('Open DevUI at startup')}</p><p className="mt-1 text-xs leading-relaxed text-ink2">{t('After the device starts, DevUI opens once the stock UI has finished starting. It does not open while the device charges switched off.')}</p></div><Toggle label={t('Enable opening at startup')} checked={draft?.open_at_boot ?? false} disabled={busy || !draft} onChange={v => edit({ open_at_boot: v })} /></div>

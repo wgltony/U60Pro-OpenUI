@@ -1,9 +1,10 @@
+import Orbit from './Orbit'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
 import { useHome } from '../../app/HomeContext'
 import { api } from '../../data/api'
-import { formatBandwidthMHz, formatBytes, formatSpeed, formatUptime, modemMode, qualityLabel, qualityText, rsrpQuality, sumBandwidthMHz } from '../../format'
+import { formatBandwidthMHz, formatBytes, formatUptime, modemMode, qualityLabel, qualityText, rsrpQuality, sumBandwidthMHz } from '../../format'
 import { t, tm } from '../../i18n'
-import { IActivity, IBattery, IBolt, IDownload, IMonitor, IRadio, ISignal, IUpload } from '../../icons'
+import { IBattery, IBolt, IDownload, IMonitor, IRadio, ISignal, IUpload } from '../../icons'
 import type { ChargeControlState, ProxyStatus, TtlStatus, UsbLanState } from '../../types'
 import { Button, Segmented } from '../../ui/controls'
 import { confirm, toast } from '../../ui/feedback'
@@ -106,7 +107,7 @@ function usbLanNow(s: UsbLanState | null): string | undefined {
   return s.linked ? t('{iface} connected', { iface: s.interface }) : t('Waiting for a USB device')
 }
 
-export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | 'proxy' | 'devui') => void }) {
+export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | 'proxy' | 'devui' | 'modem') => void }) {
   const { data, error, refresh } = useHome()
   const controls = useControlState()
   const [busy, setBusy] = useState(false)
@@ -129,7 +130,6 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
 
   const signal = data?.signal ?? null
   const battery = data?.battery ?? null
-  const speed = data?.speed ?? null
   const device = data?.device ?? null
   const wan = data?.wan ?? null
   const wan6 = data?.wan6 ?? null
@@ -137,7 +137,7 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
   const mem = data?.memory ?? null
   const usage = data?.usage ?? null
 
-  const primary = signal?.lte_carriers?.[0] || signal?.nr_carriers?.[0]
+  const primary = signal?.nr_carriers?.[0] || signal?.lte_carriers?.[0]
   const pccRsrp = primary?.rsrp ?? signal?.rsrp
   const quality = rsrpQuality(pccRsrp)
   const mode = modemMode(signal?.type)
@@ -178,10 +178,11 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
         </Card>
       )}
 
-      {/* Headline figures */}
-      <div className="grid grid-cols-2 gap-3 xl:grid-cols-4">
+      {data && <Orbit data={data} error={!!error} onApn={onNavigate && (() => onNavigate('modem'))} onSettings={onNavigate && (() => onNavigate('devui'))} />}
+      {error && data && <p className="text-xs text-warn" role="alert">{tm(error)}</p>}
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-3">
         <StatCard
-          className="col-span-2 xl:col-span-1"
+          className="col-span-2 md:col-span-1"
           icon={<ISignal size={15} />}
           label={t('Signal strength')}
           foot={
@@ -196,7 +197,7 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
             </div>
           }
         >
-          <div className="flex items-end justify-between gap-2">
+          <div className="flex flex-wrap items-end justify-between gap-2">
             <div className="flex items-end gap-1.5">
               <span className={`tnum text-4xl font-bold leading-none ${qualityText(quality)}`}>
                 {pccRsrp != null ? pccRsrp : '—'}
@@ -225,24 +226,7 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
         </StatCard>
 
         <StatCard
-          icon={<IActivity size={15} />}
-          label={t('Throughput')}
-          foot={<span className="tnum">{t('Peak {speed} down', { speed: speed && speed.max_rx_bps > 0 ? formatSpeed(speed.max_rx_bps) : '—' })}</span>}
-        >
-          <div className="space-y-1.5">
-            <p className="tnum flex items-center gap-1.5 whitespace-nowrap text-lg font-bold leading-none text-ink sm:text-xl">
-              <IDownload size={15} className="shrink-0 text-ok" />
-              {speed ? formatSpeed(speed.rx_bps) : '—'}
-            </p>
-            <p className="tnum flex items-center gap-1.5 whitespace-nowrap text-lg font-bold leading-none text-ink sm:text-xl">
-              <IUpload size={15} className="shrink-0 text-accent" />
-              {speed ? formatSpeed(speed.tx_bps) : '—'}
-            </p>
-          </div>
-        </StatCard>
-
-        <StatCard
-          className="col-span-2 xl:col-span-1"
+          className="min-w-0"
           icon={battery?.charging ? <IBolt size={15} className="charge-breathe text-ok" /> : <IBattery size={15} />}
           label={t('Battery')}
           foot={
@@ -252,7 +236,7 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
             </span>
           }
         >
-          <div className="flex items-end justify-between gap-2">
+          <div className="flex flex-wrap items-end justify-between gap-2">
             <p className="tnum text-3xl font-bold leading-none text-ink">
               {battery?.percent != null ? `${battery.percent}%` : '—'}
             </p>

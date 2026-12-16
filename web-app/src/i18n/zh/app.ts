@@ -58,4 +58,7 @@ export default {
   'CPU temperature critically high ({temp}°C)': 'CPU 温度过高（{temp}°C）',
   'CPU temperature elevated ({temp}°C)': 'CPU 温度偏高（{temp}°C）',
   'Dashboard refresh failed; displayed readings may be old. {error}': '面板刷新失败，显示的读数可能已过时。{error}',
+  'U60 Pro · OpenUI': 'U60 Pro · OpenUI',
+  'Relay lost. This connection may use mobile data.': '无线中继已断开，当前连接可能消耗蜂窝流量。',
+  'Mobile usage reached {n}% of the {gb} GB allowance.': '蜂窝流量已用到 {gb} GB 套餐的 {n}%。',
 } satisfies Dict

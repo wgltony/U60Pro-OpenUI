@@ -21,9 +21,6 @@ const DOMESTIC: &str = "https://www.baidu.com";
 const FOREIGN: &str = "https://www.google.com/generate_204";
 /// Clock skew that time-checked protocols still accept (VMess allows 120 s).
 const SKEW_LIMIT: i64 = 120;
-/// B31 keeps Beijing time in the system clock as if it were UTC; with the profile's NTP
-/// block the core corrects its own clock, so that offset is expected (see clash_config).
-const BEIJING_OFFSET: i64 = 8 * 3600;
 /// Firewall hooks of the Clash egress policy: table, stock chain, owned chain suffix.
 const HOOKS: [(&str, &str, &str); 4] = [
     ("mangle", "PREROUTING", "MARK"),
@@ -56,56 +53,20 @@ fn skipped(id: &str) -> Value {
     check(id, "skip", json!({}), String::new())
 }
 
-/// Seconds since the epoch for an HTTP date such as "Fri, 09 Oct 2026 18:23:59 GMT".
-pub(crate) fn http_date(text: &str) -> Option<i64> {
-    let parts: Vec<&str> = text.split_whitespace().collect();
-    let [_, day, month, year, time, ..] = parts.as_slice() else {
-        return None;
-    };
-    let months = [
-        "Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec",
-    ];
-    let month = months.iter().position(|m| m == month)? as i64 + 1;
-    let (d, y): (i64, i64) = (day.parse().ok()?, year.parse().ok()?);
-    let hms: Vec<i64> = time
-        .split(':')
-        .map(|v| v.parse().ok())
-        .collect::<Option<_>>()?;
-    let [h, m, s] = hms.as_slice() else {
-        return None;
-    };
-    // Days from the civil date (Howard Hinnant's algorithm).
-    let y = if month <= 2 { y - 1 } else { y };
-    let era = y.div_euclid(400);
-    let yoe = y - era * 400;
-    let doy = (153 * ((month + 9) % 12) + 2) / 5 + d - 1;
-    let days = era * 146097 + yoe * 365 + yoe / 4 - yoe / 100 + doy - 719468;
-    Some(days * 86400 + h * 3600 + m * 60 + s)
-}
-
 fn clock() -> Value {
-    // A domestic site's Date header, fetched directly rather than through the core.
-    let headers = output(CURL, &["-sI", "--max-time", "6", "http://www.baidu.com"], 8);
-    let skew = headers
-        .lines()
-        .find_map(|l| {
-            l.split_once(':')
-                .filter(|(k, _)| k.eq_ignore_ascii_case("date"))
-        })
-        .and_then(|(_, v)| http_date(v))
-        .map(|server| now() as i64 - server);
+    // Use the same verified UTC that protects the panel and schedules.
+    let skew = crate::clock_sync::skew();
     let ntp =
         fs::read_to_string(clash::PROFILE).is_ok_and(|p| p.lines().any(|l| l.starts_with("ntp:")));
-    let beijing = ntp && skew.is_some_and(|s| (s - BEIJING_OFFSET).abs() <= SKEW_LIMIT);
     let status = match skew {
         None => "skip",
-        Some(s) if s.abs() <= SKEW_LIMIT || beijing => "pass",
+        Some(s) if s.abs() <= SKEW_LIMIT => "pass",
         Some(_) => "warn",
     };
     check(
         "clock",
         status,
-        json!({"skew_s": skew, "ntp": ntp, "beijing": beijing}),
+        json!({"skew_s": skew, "ntp": ntp, "beijing": false}),
         String::new(),
     )
 }
@@ -411,22 +372,6 @@ pub fn run() -> (u16, Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    #[test]
-    fn http_dates_convert_to_epoch_seconds() {
-        assert_eq!(http_date("Thu, 01 Jan 1970 00:00:00 GMT"), Some(0));
-        assert_eq!(
-            http_date(" Fri, 09 Oct 2026 18:25:01 GMT"),
-            Some(1791570301)
-        );
-        assert_eq!(http_date("Tue, 29 Feb 2028 23:59:59 GMT"), Some(1835481599));
-        for bad in [
-            "",
-            "Fri, 09 Foo 2026 18:25:01 GMT",
-            "Fri, 09 Oct 2026 18:25 GMT",
-        ] {
-            assert_eq!(http_date(bad), None, "{bad}");
-        }
-    }
     #[test]
     fn device_selection_matches_the_policy() {
         let clients = [

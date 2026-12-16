@@ -346,6 +346,17 @@ pub fn route(
         (&Method::Get, "/api/cpu") => handlers::cpu(state),
         (&Method::Get, "/api/memory") => handlers::memory(state),
         (&Method::Get, "/api/system/top") => handlers::system_top(state),
+        (&Method::Get, "/api/system/clock") => crate::clock_sync::status(),
+        (&Method::Put, "/api/system/clock") => crate::clock_sync::configure(body),
+        (&Method::Get, "/api/screen/earth") => (
+            200,
+            serde_json::json!({"ok":true,"data":crate::orbit::current()}),
+        ),
+        (&Method::Get, "/api/screen/lock") => crate::orbit::lock::status(),
+        (&Method::Put, "/api/screen/lock") => crate::orbit::lock::update(body),
+        (&Method::Put, "/api/screen/earth") => crate::orbit::update(body),
+        (&Method::Put, "/api/screen/wall/home") => crate::orbit::wall(false, body),
+        (&Method::Put, "/api/screen/wall/wake") => crate::orbit::wall(true, body),
         (&Method::Get, "/api/screen/settings") => crate::screen_settings::get(),
         (&Method::Put, "/api/screen/settings") => crate::screen_settings::update(body),
         (&Method::Put, "/api/screen/language") => crate::screen_settings::set_language(body),
@@ -389,6 +400,9 @@ pub fn route(
         (&Method::Get, "/api/device/charge-control") => device_ext::charge_control_get(state),
         (&Method::Put, "/api/device/charge-control") => device_ext::charge_control_set(state, body),
         // Network
+        (&Method::Get, "/api/monitor") => crate::monitor::get(),
+        (&Method::Put, "/api/monitor") => crate::monitor::update(body),
+        (&Method::Post, "/api/monitor/action") => crate::monitor::action(state, body),
         (&Method::Get, "/api/network/clients") => network_ext::network_clients(state),
         // WiFi
         (&Method::Get, "/api/wifi/status") => wifi::wifi_status(state),
@@ -407,6 +421,9 @@ pub fn route(
         (&Method::Get, "/api/modem/capabilities") => cell::modem_capabilities(state),
         (&Method::Put, "/api/modem/network-mode") => cell::modem_network_mode_set(state, body),
         // SMS
+        (&Method::Get, "/api/sms/alerts") => crate::alerts::status(),
+        (&Method::Put, "/api/sms/alerts") => crate::alerts::update(body),
+        (&Method::Post, "/api/sms/alerts/test") => crate::alerts::test(),
         (&Method::Get, "/api/sms/capabilities") => sms::sms_capabilities(state),
         (&Method::Post, "/api/sms/list") => sms::sms_list(state, body),
         (&Method::Post, "/api/sms/send") => sms::sms_send(state, body),
@@ -432,14 +449,19 @@ pub fn route(
         (&Method::Put, "/api/router/lan") => router::router_lan_set(state, body),
         (&Method::Post, "/api/router/lan/confirm") => router::router_lan_confirm(state, body),
         (&Method::Get, "/api/router/apn/mode") => router::router_apn_mode_get(state),
-        (&Method::Put, "/api/router/apn/mode") => router::router_apn_mode_set(state, body),
+        (&Method::Put, "/api/router/apn/mode") => {
+            crate::apn_auto::manual(|| router::router_apn_mode_set(state, body))
+        }
+        (&Method::Put, "/api/router/apn/auto") => crate::apn_auto::update(body),
         (&Method::Get, "/api/router/apn/profiles") => router::router_apn_profiles_get(state),
-        (&Method::Post, "/api/router/apn/profiles") => router::router_apn_profiles_add(state, body),
+        (&Method::Post, "/api/router/apn/profiles") => {
+            crate::apn_auto::serialize(|| router::router_apn_profiles_add(state, body))
+        }
         (&Method::Post, "/api/router/apn/profiles/delete") => {
-            router::router_apn_profiles_delete(state, body)
+            crate::apn_auto::serialize(|| router::router_apn_profiles_delete(state, body))
         }
         (&Method::Post, "/api/router/apn/profiles/activate") => {
-            router::router_apn_profiles_activate(state, body)
+            crate::apn_auto::manual(|| router::router_apn_profiles_activate(state, body))
         }
         // Owned native services: normal authenticated dispatch, no login exemptions.
         (&Method::Get, "/api/admin/services") => crate::admin_services::get(),

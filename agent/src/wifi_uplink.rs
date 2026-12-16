@@ -1760,6 +1760,7 @@ struct Snapshot {
     signal: Option<i32>,
     lease: Option<Lease>,
     online: bool,
+    // CLOCK_BOOTTIME. Derive the display epoch when exporting a snapshot.
     online_since: Option<u64>,
     /// The login page the network's portal pointed at.
     portal_url: Option<String>,
@@ -2011,14 +2012,27 @@ fn booted() -> bool {
             .is_some_and(|secs| secs > 180)
 }
 
+/// Login mode also routes traffic over the station. Don't read stats when idle.
+pub(crate) fn traffic_sample() -> (State, Option<(u64, u64)>) {
+    let state = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).state;
+    let pair = match state {
+        State::Online | State::LoggingIn => try_counters(),
+        _ => None,
+    };
+    (state, pair)
+}
+
 fn counters() -> (u64, u64) {
+    try_counters().unwrap_or_default()
+}
+
+fn try_counters() -> Option<(u64, u64)> {
     let read = |f: &str| {
         fs::read_to_string(format!("/sys/class/net/{IFACE}/statistics/{f}"))
             .ok()
             .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(0)
     };
-    (read("rx_bytes"), read("tx_bytes"))
+    Some((read("rx_bytes")?, read("tx_bytes")?))
 }
 
 fn step(rt: &mut Runtime, s: &Settings) -> Result<(), String> {
@@ -2197,7 +2211,7 @@ fn step(rt: &mut Runtime, s: &Settings) -> Result<(), String> {
         );
         if online && !rt.view.online {
             rt.view.online = true;
-            rt.view.online_since = Some(now_secs());
+            rt.view.online_since = Some(crate::clock_sync::boot_seconds());
             *LOGIN.lock().unwrap_or_else(|e| e.into_inner()) = None;
             log_line(&format!("uplink: traffic on Wi-Fi via {}", lease.gateway));
         } else if !online && rt.view.online {
@@ -2237,6 +2251,24 @@ fn step(rt: &mut Runtime, s: &Settings) -> Result<(), String> {
 /// Whether traffic is on the Wi-Fi uplink right now (otherwise it is on cellular).
 pub(crate) fn online() -> bool {
     SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner()).online
+}
+
+/// Session identifier for time-zone discovery, without SSID or address.
+pub(crate) fn clock_link() -> Option<(&'static str, u64)> {
+    let view = SNAPSHOT.lock().unwrap_or_else(|e| e.into_inner());
+    if !view.online || view.state != State::Online {
+        return None;
+    }
+    Some((IFACE, view.online_since?))
+}
+
+impl Snapshot {
+    fn online_for(&self) -> Option<u64> {
+        crate::clock_sync::boot_seconds().checked_sub(self.online_since?)
+    }
+    fn online_epoch(&self) -> Option<u64> {
+        now_secs().checked_sub(self.online_for()?)
+    }
 }
 
 fn publish(view: &Snapshot) {
@@ -2364,11 +2396,10 @@ fn response(s: &Settings) -> Value {
         "gateway": lease.map(|l| l.gateway.to_string()),
         "dns": lease.map(|l| l.dns.iter().map(|d| d.to_string()).collect::<Vec<_>>()).unwrap_or_default(),
         "online": view.online,
-        "online_since": view.online_since,
+        "online_since": view.online_epoch(),
         "portal_url": view.portal_url,
         "login_remaining": login_left(),
-        // Device time runs 8 h ahead on B31: the duration is computed here.
-        "online_for": view.online_since.map(|t| now_secs().saturating_sub(t)),
+        "online_for": view.online_for(),
         "rx_bytes": rx,
         "tx_bytes": tx,
         "networks": s.networks.iter().map(|n| json!({"id": n.id, "ssid": n.ssid, "security": n.security,
@@ -2730,7 +2761,7 @@ fn summary_for(s: &Settings) -> Summary {
         ip: view.lease.as_ref().map(|l| l.ip.to_string()),
         rx_bytes,
         tx_bytes,
-        online_since: view.online_since,
+        online_since: view.online_epoch(),
         saved: s.networks.len(),
     }
 }

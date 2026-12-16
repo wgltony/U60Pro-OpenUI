@@ -1,7 +1,9 @@
 /* DevUI HTML/CSS pages rendered by the upstream litehtml host.
  * Every string is bilingual through L(en, zh); the language follows the web panel.
  * Copyright (c) 2026 ZweiChen. GPL-3.0-or-later. */
-static char html[32768];
+static char html[49152];
+static char drawn_html[sizeof html];
+static int drawn_valid;
 static size_t html_used;
 static void add(const char *fmt, ...) {
   if (html_used >= sizeof(html) - 1) return;
@@ -355,12 +357,15 @@ static void tile_state(int p, char *buf, size_t n, const char **cls) {
   default: snprintf(buf,n,"%d / %d",selected_count(),data.n); return;
   }
 }
+#include "orbit_wall.h"
+#include "orbit.h"
 static uint16_t pixels[W * H];
 /* The current page as HTML. Cheap next to laying it out and drawing it. */
 static void build_html(void) {
   html_used=0;relay_wipe(html,sizeof(html));
-  add("<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"UTF-8\"><style>%s</style></head><body>",L("en","zh"),style_asset);
+  add("<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"UTF-8\"><style>%s%s</style></head><body>",L("en","zh"),style_asset,orbit_classic&&!ob_gate()?"":orbit_asset);
   char tmp[256],rx[32],tx[32];
+  if(ob_gate()){ob_lock_screen();add("</body></html>");return;}
   if (dialog>=DLG_POWER) render_power_dialog();
   else if (dialog) {
     header(page_title());
@@ -391,7 +396,8 @@ static void build_html(void) {
       /* WireGuard pages go back to WireGuard; the others reload where they are. */
       linkbox(24,284,272,56,"refresh",page==WG||page==PROFILES||page==DEVICES?L("Refresh and back","刷新并返回"):L("Refresh","刷新"),1,PRIMARY);
     }
-  } else if(page==MENU) {
+  } else if(orbit_active()) orbit_render();
+  else if(page==MENU) {
     /* Home is a dashboard: who carries the traffic, how fast, what the proxy does and
      * how many devices are on, then the features. Nothing here needs a second page to
      * answer "is it working". */
@@ -487,7 +493,8 @@ static void build_html(void) {
     }
     /* Bottom bar: the way out, and what the power key and idling do. */
     linkbox(10,426,116,48,"stock",L("Stock UI","原厂界面"),1,PLAIN);
-    box(138,431,172,18,"small muted",L("Power: sleep · hold: menu","电源键：短按息屏，长按菜单"));
+    box(138,431,172,18,"small accent",L("Earth dashboard  ›","地球微光首页  ›"));
+    ob_hit(132,426,180,48,"ob-home");
     if(settings_sleep) snprintf(tmp,sizeof(tmp),L("Sleeps after %d s idle","空闲 %d 秒后熄屏"),settings_idle);
     else snprintf(tmp,sizeof(tmp),L("Stock UI after %d s idle","空闲 %d 秒后返回原厂界面"),settings_idle);
     box(138,451,172,18,"small faint",tmp);
@@ -606,8 +613,6 @@ static void build_html(void) {
 }
 /* The last HTML draw, plus a keyboard-only structural cache. No credential is cached:
  * the scaffold contains anchors/labels, while value/count live only in editor + pixels. */
-static char drawn_html[sizeof html];
-static int drawn_valid;
 static struct {
   int valid,key,mode,show,zh;
   unsigned long long epoch,revision;
@@ -633,7 +638,36 @@ static void draw_html(struct drm_buf *b) {
   }
   /* Any full render replaces the hit document and clears the logical pixels. */
   relay_keyboard_cache.valid=0;drawn_valid=0;
-  int ok=html_view_render_to(pixels,html)>=0;
+  int ok;
+  if(ob_gate()) {
+    if(orbit_night)memset(pixels,0,sizeof(pixels));
+    else memcpy(pixels,ob_wall_valid[1]?ob_wall[1]:earth_pixels,sizeof(pixels));
+    html_view_render_overlay(html);copy_pixels(b);return;
+  }
+  if(orbit_classic)ok=html_view_render_to(pixels,html)>=0;
+  else {
+    if(orbit_night)for(int i=0;i<W*H;i++)pixels[i]=0x0862;
+    else {
+      /* Leave space for the clock on wake, expose the limb next to the radio at home. */
+      int crop=orbit_active()&&orbit_glance?0:orbit_active()&&!orbit_tab&&!orbit_sheet?224:112;
+      int wake=orbit_active()&&orbit_glance;
+      memcpy(pixels,ob_wall_valid[wake]?ob_wall[wake]:earth_pixels+crop*W,sizeof(pixels));
+    }
+    ok=html_view_render_overlay(html)>=0;
+    if(ok&&orbit_active()&&orbit_glance)ob_rings();
+    if(ok&&orbit_active()&&!orbit_glance) {
+      if(!stale()) {
+        orbit_arrow(98,11,8,0,105,200,255);
+        orbit_arrow(146,11,8,1,255,181,103);
+      }
+      if(!orbit_sheet&&orbit_tab==OB_CONTROL)ob_icon_paint();
+    }
+    if(ok&&orbit_active()&&!orbit_glance&&orbit_sheet==OB_SHARE)ob_paint_code();
+    if(ok&&orbit_active()&&!orbit_glance&&!orbit_tab&&!orbit_sheet) {
+      orbit_arrows();
+      if(strstr(html,"<!--plot:"))orbit_plot(&data.chart,243,42);
+    }
+  }
   if(relay_keyboard_active()) {
     relay_keyboard_paint(pixels);relay_keyboard_scaffold_draws++;
     relay_keyboard_cache.valid=ok;relay_keyboard_cache.epoch=relay_key_epoch;
@@ -650,7 +684,7 @@ static void render(struct drm_buf *b) {
 /* -1: needs a full scaffold; 0: unchanged; 1: text repainted. This runs BEFORE
  * build_html, avoiding repeated CSS/HTML parsing, layout and static glyph work. */
 static int relay_keyboard_render_cached(struct drm_buf *b,int force) {
-  if(!relay_keyboard_active()||force||!relay_keyboard_same_scaffold())return -1;
+  if(ob_gate()||!relay_keyboard_active()||force||!relay_keyboard_same_scaffold())return -1;
   if(relay_keyboard_cache.revision==relay_key_revision)return 0;
   relay_keyboard_paint(pixels);copy_pixels(b);
   relay_keyboard_cache.revision=relay_key_revision;relay_keyboard_dynamic_draws++;

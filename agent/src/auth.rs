@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::fs;
 use std::sync::Mutex;
-use std::time::{SystemTime, UNIX_EPOCH};
+// Tokens and lockouts live in memory and must survive a wall-clock correction.
+use crate::clock_sync::boot_seconds;
 
 use sha2::{Digest, Sha256};
 
@@ -76,7 +77,7 @@ impl AuthState {
 
     pub fn login_pin(&self, pin: &str, client_ip: &str) -> LoginResult {
         if validate_pin(pin).is_err() {
-            self.record_failed_login(client_ip, epoch_secs());
+            self.record_failed_login(client_ip, boot_seconds());
             return LoginResult::Invalid;
         }
         self.login_against(pin, &self.pin_hash, client_ip)
@@ -88,7 +89,7 @@ impl AuthState {
         stored_hash: &Mutex<Option<String>>,
         client_ip: &str,
     ) -> LoginResult {
-        let now = epoch_secs();
+        let now = boot_seconds();
 
         {
             let mut attempts = self.failed_logins.safe_lock();
@@ -175,7 +176,7 @@ impl AuthState {
     /// Validate a bearer token, sliding its expiry forward on success. Without
     /// the slide a dashboard left open is logged out mid-poll on the hour.
     pub fn validate(&self, token: &str) -> bool {
-        let now = epoch_secs();
+        let now = boot_seconds();
         let mut tokens = self.tokens.safe_lock();
         tokens.retain(|t| t.expires > now);
         match tokens.iter_mut().find(|t| t.value == token) {
@@ -201,7 +202,7 @@ fn validate_pin(pin: &str) -> Result<(), String> {
     Ok(())
 }
 
-fn iterated_hash(salt: &[u8], password: &str) -> String {
+pub(crate) fn iterated_hash(salt: &[u8], password: &str) -> String {
     let mut hasher = Sha256::new();
     hasher.update(salt);
     hasher.update(password.as_bytes());
@@ -266,13 +267,6 @@ fn hex_nibble(b: u8) -> Result<u8, ()> {
         b'A'..=b'F' => Ok(b - b'A' + 10),
         _ => Err(()),
     }
-}
-
-fn epoch_secs() -> u64 {
-    SystemTime::now()
-        .duration_since(UNIX_EPOCH)
-        .unwrap()
-        .as_secs()
 }
 
 #[cfg(test)]
@@ -350,13 +344,13 @@ mod tests {
         // Age the token to one second short of expiry.
         {
             let mut tokens = auth.tokens.safe_lock();
-            tokens[0].expires = epoch_secs() + 1;
+            tokens[0].expires = boot_seconds() + 1;
         }
 
         assert!(auth.validate(&token));
         let expires = auth.tokens.safe_lock()[0].expires;
         assert!(
-            expires >= epoch_secs() + TOKEN_TTL_SECS - 2,
+            expires >= boot_seconds() + TOKEN_TTL_SECS - 2,
             "validate() should push expiry back out to the full TTL"
         );
     }
@@ -367,7 +361,7 @@ mod tests {
         let token = token_of(auth.login_password("correct-horse", IP));
         assert!(!auth.validate("not-a-real-token"));
 
-        auth.tokens.safe_lock()[0].expires = epoch_secs() - 1;
+        auth.tokens.safe_lock()[0].expires = boot_seconds() - 1;
         assert!(!auth.validate(&token));
     }
 }

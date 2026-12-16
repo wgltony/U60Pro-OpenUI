@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { Alerts } from '../plus/Alerts'
 import { api } from '../../data/api'
 import { locale, t, tm } from '../../i18n'
 import type { SmsCapabilities, SmsMessage } from '../../types'
@@ -43,7 +44,8 @@ export default function SmsTab() {
     try {
       const all = await api.smsList()
       setMessages(all.filter((message) => box === BOX_INBOX ? message.tag === 0 || message.tag === 1 : message.tag === 2 || message.tag === 3))
-    } catch {
+    } catch (e) {
+      toastError(e, t('SMS unavailable'))
       setMessages([])
     } finally {
       setLoading(false)
@@ -118,6 +120,7 @@ export default function SmsTab() {
 
   return (
     <div className="space-y-3">
+      <Alerts />
       <div className="flex items-center justify-between">
         <Segmented
           options={[

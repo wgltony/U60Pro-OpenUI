@@ -82,7 +82,40 @@ struct admin_info {
   int adb_available, ssh_available;
   unsigned long long rev, stamp;
 };
+/* j v1 is optional. Counters and rates that are not known are '-', not 0. */
+struct orbit_live {
+  int has;
+  char source, clock[6];
+  long long down,up,today,cycle,fallback,extra;
+  long long revision, budget_gb, unread, local_epoch,thermal[4],week[7];
+  int flags;
+};
+static long long orbit_number(const char *s) {
+  if(!*s||strspn(s,"0123456789")!=strlen(s))return -1;
+  errno=0;long long v=strtoll(s,NULL,10);return errno?-1:v;
+}
+static void parse_live(char **f,int n,struct orbit_live *v) {
+  if(n<10||strcmp(f[1],"1")||strlen(f[2])!=1||!strchr("crg-",*f[2]))return;
+  *v=(struct orbit_live){.has=1,.source=*f[2],.down=orbit_number(f[3]),.up=orbit_number(f[4]),
+    .today=orbit_number(f[5]),.cycle=orbit_number(f[6]),.fallback=orbit_number(f[7]),.extra=orbit_number(f[8]),.revision=-1};
+  if(n>=13) {
+    long long rev=orbit_number(f[10]),flags=orbit_number(f[11]),gb=orbit_number(f[12]);
+    if(rev>=0&&rev<=UINT32_MAX&&flags>=0&&flags<=127&&gb>=0&&gb<=100000) {
+      v->revision=rev;v->flags=(int)flags;v->budget_gb=gb;
+    }
+  }
+  v->unread=n>=14?orbit_number(f[13]):-1;
+  for(int i=0;i<4;i++)v->thermal[i]=n>15+i?orbit_number(f[15+i]):-1;
+  for(int i=0;i<7;i++)v->week[i]=n>19+i?orbit_number(f[19+i]):-1;
+  v->local_epoch=n>=15?orbit_number(f[14]):-1;
+  const char *s=f[9];
+  if(strlen(s)==5&&s[2]==':'&&strspn(s,"0123456789")==2&&strspn(s+3,"0123456789")==2&&atoi(s)<24&&atoi(s+3)<60)
+    memcpy(v->clock,s,6);
+}
 struct toolbox_info {
+  unsigned long long sampled,channel;
+  int width_mhz;
+  char service[16],apn_state[16];
   int has;
   long long rssi, rsrp, rsrq, sinr;
   char radio[16], band[16], net_select[16], lte_bands[32], nr_bands[32], pci[16];
@@ -320,7 +353,7 @@ static void parse_speed_chart(char **f, int n, struct speed_chart *c) {
   c->n=step>0&&step<=60&&nd>0&&nd==nu?nd:0;c->step=c->n?step:0;
 }
 /* I mac band signal secs ip name: a Wi-Fi station. i mac name: a blocked MAC. */
-struct wifi_sta { char mac[18], ip[16], name[49]; int band; long long signal; unsigned long long secs; };
+struct wifi_sta { char mac[18], ip[16], name[49]; int band; long long signal,down,up; unsigned long long secs; };
 struct wifi_blocked { char mac[18], name[49]; };
 static int valid_mac(const char *m) {
   if(strlen(m)!=17)return 0;
@@ -331,6 +364,7 @@ static int parse_wifi_sta(char **f, int n, struct wifi_sta *w) {
   if(n<7||!valid_mac(f[1]))return 0;
   COPY(w->mac,f[1]);w->band=atoi(f[2])==5?5:2;w->signal=strtoll(f[3],NULL,10);w->secs=u64_field(f[4]);
   COPY(w->ip,f[5]);copy_name(w->name,sizeof(w->name),f[6]);
+  w->down=n>=9?orbit_number(f[7]):-1;w->up=n>=9?orbit_number(f[8]):-1;
   return 1;
 }
 static int parse_wifi_blocked(char **f, int n, struct wifi_blocked *b) {
@@ -392,6 +426,14 @@ static void parse_toolbox(char **f, int n, struct toolbox_info *h) {
   }
   if (n >= 40 && strcmp(f[39], "-")) copy_name(h->carrier, sizeof(h->carrier), f[39]);
   h->sim = n >= 41 && strcmp(f[40], "-") ? atoi(f[40]) != 0 : -1;
+  if(n>=42)h->sampled=u64_field(f[41]);
+  if(n>=45) {
+    COPY(h->service,f[42]);COPY(h->apn_state,f[43]);
+    long long ch=orbit_number(f[44]);
+    if(ch>0&&ch<=3279165)h->channel=(unsigned long long)ch;
+    long long width=n>=46?orbit_number(f[45]):-1;
+    if(h->channel&&width>0&&width<=400)h->width_mhz=(int)width;
+  }
 }
 /* Reply to "groups <offset>": G state generation total offset, g rows. */
 static int parse_groups(char *buf, struct groups_view *out) {

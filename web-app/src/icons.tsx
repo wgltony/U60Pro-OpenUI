@@ -83,6 +83,9 @@ export const IUpload = make(
     <path d="M5 4h14" />
   </>,
 )
+// Bare arrows for rates: the tray in IDownload/IUpload reads as a file transfer.
+export const IArrowDown = make(<path d="M12 5v14m-5.5-5.5L12 19l5.5-5.5" />)
+export const IArrowUp = make(<path d="M12 19V5M6.5 10.5 12 5l5.5 5.5" />)
 export const IActivity = make(<path d="M3 12h4l2.5-7 4 14L16 12h5" />)
 export const IRadio = make(
   <>
@@ -250,6 +253,14 @@ export const IFileDown = make(
   <>
     <path d="M6 3h8l4 4v14H6V3Z" />
     <path d="M12 9v6m0 0-2.5-2.5M12 15l2.5-2.5" />
+  </>,
+)
+export const IQr = make(
+  <>
+    <rect x="4" y="4" width="6" height="6" rx="1" />
+    <rect x="14" y="4" width="6" height="6" rx="1" />
+    <rect x="4" y="14" width="6" height="6" rx="1" />
+    <path d="M14 14h2v2h-2zM18 18h2v2h-2zM14 18v2M18 14h2" />
   </>,
 )
 export const IEye = make(

@@ -37,3 +37,8 @@ and FreeType 2.13.3 (FreeType License). This software uses FreeType.
 All dependency license texts are preserved in THIRD-PARTY-LICENSES and
 in devui/vendor/. Exact source archives and SHA-256 pins: devui/build.py.
 The combined screen executable remains GPL-3.0-or-later.
+
+Earth theme (screen and web): adapted from NASA imagery, PIA18033.
+https://images-assets.nasa.gov/image/PIA18033/PIA18033~orig.jpg
+Changes: rotated, cropped, recolored, added shadow, stars and atmospheric
+lighting, downsampled and encoded for the panel. No endorsement implied.

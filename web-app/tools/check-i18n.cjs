@@ -20,6 +20,7 @@ const CODE_ATTRS = new Set([
   'enterKeyHint', 'pattern', 'variant', 'tone', 'size', 'target', 'rel', 'method', 'htmlFor', 'd', 'viewBox',
   'fill', 'stroke', 'strokeWidth', 'strokeLinecap', 'strokeLinejoin', 'src', 'dir', 'lang', 'accept', 'form',
   'spellCheck', 'aria-hidden', 'aria-modal', 'aria-live', 'aria-current', 'aria-expanded', 'aria-haspopup', 'autoCapitalize', 'autoCorrect', 'step', 'min', 'max', 'wrap', 'align', 'mode', 'kind', 'active',
+  'preserveAspectRatio', 'vectorEffect', 'strokeDasharray', 'strokeOpacity', 'stopColor', 'stopOpacity', 'offset', 'points',
 ])
 // Object keys that never hold interface text.
 const CODE_KEYS = new Set([

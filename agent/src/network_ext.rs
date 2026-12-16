@@ -43,6 +43,8 @@ struct WifiStationInfo {
     rx_bitrate_mbps: Option<f64>,
     expected_throughput_mbps: Option<f64>,
     connected_secs: Option<u64>,
+    tx_bytes: Option<u64>,
+    rx_bytes: Option<u64>,
 }
 
 fn parse_station_dump(iface: &str, band: &str) -> HashMap<String, WifiStationInfo> {
@@ -85,7 +87,11 @@ fn parse_station_dump(iface: &str, band: &str) -> HashMap<String, WifiStationInf
             continue;
         }
 
-        if let Some(value) = trimmed.strip_prefix("signal:") {
+        if let Some(value) = trimmed.strip_prefix("tx bytes:") {
+            current.tx_bytes = value.trim().parse().ok();
+        } else if let Some(value) = trimmed.strip_prefix("rx bytes:") {
+            current.rx_bytes = value.trim().parse().ok();
+        } else if let Some(value) = trimmed.strip_prefix("signal:") {
             current.signal_dbm = parse_first_float(value).map(|v| v.round() as i64);
         } else if let Some(value) = trimmed.strip_prefix("tx bitrate:") {
             current.tx_bitrate_mbps = parse_first_float(value);
@@ -100,6 +106,29 @@ fn parse_station_dump(iface: &str, band: &str) -> HashMap<String, WifiStationInf
 
     flush(&mut stations, &mut current_mac, &mut current);
     stations
+}
+
+pub(crate) type StationSample = (String, String, Option<(u64, u64)>);
+
+pub(crate) fn stations() -> Vec<StationSample> {
+    let mut rows = Vec::new();
+    for (iface, band) in [
+        ("wlan0", "2.4"),
+        ("wlan2", "5"),
+        ("wlan1", "2.4"),
+        ("wlan3", "5"),
+    ] {
+        if std::path::Path::new("/sys/class/net")
+            .join(iface)
+            .join("brport")
+            .exists()
+        {
+            for (mac, info) in parse_station_dump(iface, band) {
+                rows.push((mac, info.band, info.tx_bytes.zip(info.rx_bytes)));
+            }
+        }
+    }
+    rows
 }
 
 fn bridge_port_by_mac() -> HashMap<String, String> {

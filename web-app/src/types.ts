@@ -7,6 +7,7 @@ export interface CarrierComponent {
   earfcn: number
   bandwidth: string // "10 MHz"
   freq?: number // MHz, calculated from EARFCN
+  freqInferred?: boolean // extended LTE channel reconstructed from a truncated reading
   rsrp?: number
   rsrq?: number
   sinr?: number
@@ -16,6 +17,8 @@ export interface CarrierComponent {
 }
 
 export interface SignalInfo {
+  service?: string
+  apn_state?: string
   type?: string
   carrier?: string
   signal_bars?: number
@@ -442,7 +445,32 @@ export interface SourceFreshness {
   stale: boolean
   error: string | null
 }
+export interface EarthSettings {
+  revision: number
+  budget_gb: number
+  midnight: boolean
+  system_card: boolean
+  hide_names: boolean
+  skip_glance: boolean
+  classic: boolean
+  byte_rates: boolean
+  reduce_motion: boolean
+  clock_shift_minutes: number
+}
+export interface ActiveTraffic {
+  source: 'c' | 'r' | 'g' | '-'
+  down_kbps: number | null
+  up_kbps: number | null
+  today_bytes: number | null
+  cycle_bytes: number | null
+  fallback_secs: number | null
+  fallback_bytes: number | null
+  history: [number, number][]
+}
 export interface HomeData {
+  active_traffic?: ActiveTraffic
+  sms_unread?: number
+  budget_gb?: number
   sources?: Record<string, SourceFreshness>
   charge_control_error?: string | null
   signal: SignalInfo | null

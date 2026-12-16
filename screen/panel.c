@@ -84,6 +84,7 @@ struct snapshot {
   struct cfopt_info cfopt;
   struct toolbox_info toolbox;
   struct speed_chart chart;
+  struct orbit_live live;
   struct wifi_sta wsta[16];
   struct wifi_blocked wblk[32];
   int nwsta, nwblk;
@@ -94,9 +95,7 @@ struct snapshot {
 };
 static struct snapshot data, draft;
 static int original_selection[MAX_ROWS];
-#ifndef SCREEN_PREVIEW
 static int screen_awake = 1;
-#endif
 /* Menu features first (their numbers are the settings record's page bits), then pages
  * reached from them. */
 enum { WG, DEVICES, MENU, PROFILES, OVERVIEW, PROXY, CLASH, ESIM, UPLINK, WIFI_PAGE, SIGNAL_PAGE, USB_PAGE, POWER_PAGE, BOOSTER_PAGE, TAILSCALE, NODES, GROUP, SUBS, CORE, DIAG, CFOPT, IMEI_PAGE };
@@ -345,8 +344,8 @@ static int parse_snapshot(char *buf, struct snapshot *out) {
     else if (!strncmp(line,"I1",2)) {
       if(imei_seen++ || !parse_imei(line,&s.imei))imei_bad=1;
     }
-    else if (line[0] && strchr("ABKkUMXxEQqRHGTthLlwIi", line[0]) && line[1] == '\t') {
-      char *f[48]; /* H has 41 fields */
+    else if (line[0] && strchr("ABKkUMXxEQqRHGTthLlwIij", line[0]) && line[1] == '\t') {
+      char *f[48]; /* H has up to 46 fields */
       int n = split_tabs(line, f, 48);
       switch (f[0][0]) {
       case 'A': parse_admin(f, n, &s.admin); break;
@@ -368,6 +367,7 @@ static int parse_snapshot(char *buf, struct snapshot *out) {
       case 'l': parse_relay_saved(f,n,&s.relay);break;
       case 'w': parse_relay_scan(f,n,&s.relay);break;
       case 'H': parse_toolbox(f, n, &s.toolbox); break;
+      case 'j': parse_live(f,n,&s.live); break;
       case 'G': parse_speed_chart(f, n, &s.chart); break;
       case 'I': if (s.nwsta < 16 && parse_wifi_sta(f, n, &s.wsta[s.nwsta])) s.nwsta++; break;
       case 'i': if (s.nwblk < 32 && parse_wifi_blocked(f, n, &s.wblk[s.nwblk])) s.nwblk++; break;
@@ -763,6 +763,7 @@ static int screen_toggle(int *on_level) {
     return -1;
   }
   screen_awake = !screen_awake;
+  if(!screen_awake)orbit_sleep();
   need_draw = 1;
   logline("power key: display %s", screen_awake ? "awake" : "asleep");
   return 0;
@@ -894,7 +895,7 @@ static int restore(void) {
 struct input_touch {
   int fd, slot, id[2], x, y, xok, yok;
   struct input_absinfo ax, ay;
-  int down, sx, sy, moved, multi, dropped, suppress, wait_clean, resync_failed;
+  int down, sx, sy, end_x, end_y, max_dy, moved, multi, dropped, suppress, wait_clean, resync_failed;
 };
 /* MT-B axes are state, not per-contact fields: the input core can omit an
  * unchanged X or Y even after a new tracking ID. Query slot zero on open/resync
@@ -995,15 +996,20 @@ static int input_event(struct input_touch *t, struct input_event *e) {
       t->down = 1;
       t->sx = x;
       t->sy = y;
+      t->max_dy = 0;
       t->moved = 0;
       t->multi = t->id[1] >= 0;
     }
     if (!screen_awake || t->suppress) t->multi = 1;
-    if (abs(x - t->sx) > 12 || abs(y - t->sy) > 12)
+    t->end_x = x; t->end_y = y;
+    if (abs(y - t->sy) > t->max_dy) t->max_dy = abs(y - t->sy);
+    if (abs(x - t->sx) > 12 || t->max_dy > 12)
       t->moved = 1;
   } else if (t->down && t->id[0] < 0) {
-    if (screen_awake && !t->suppress && !t->multi && !t->moved)
-      tap(t->sx, t->sy);
+    if (screen_awake && !t->suppress && !t->multi) {
+      if (!t->moved) tap(t->sx, t->sy);
+      else orbit_swipe(t->end_x - t->sx, t->end_y - t->sy, t->max_dy);
+    }
     t->down = 0;
     return 1;
   }
@@ -1016,6 +1022,7 @@ static int input_self_test(void) {
   power_self_test();
   struct drm_buf frame = {.pitch = W * 2, .map = calloc(W * H, 2)};
   assert(frame.map);
+  orbit_classic=1; /* The bottom-left Stock UI target belongs to the classic layout. */
   page = MENU;
   render(&frame);
   int x = 0, y = 0;
@@ -1114,6 +1121,12 @@ static int input_self_test(void) {
     input_event(&t, &e);
   }
   assert(!quitting);
+  orbit_classic=0;render(&frame);
+  for(size_t i=0;i<5;i++){struct input_event e=events[i];input_event(&t,&e);}
+  input_event(&t,&move);input_event(&t,&syn);
+  for(size_t i=5;i<7;i++){struct input_event e=events[i];input_event(&t,&e);}
+  assert(orbit_tab==OB_CONTROL&&!quitting);
+  orbit_classic=1;render(&frame);
   /* A second contact still suppresses a tap, including with cached axes. */
   struct input_event second={.type=EV_ABS,.code=ABS_MT_SLOT,.value=1};input_event(&t,&second);
   second=(struct input_event){.type=EV_ABS,.code=ABS_MT_TRACKING_ID,.value=3};input_event(&t,&second);
@@ -1198,6 +1211,7 @@ static int panel(int heartbeat, int idle_seconds) {
     }
     if (now >= next) {
       next = now + 2000;
+      ob_lock_check();
       struct snapshot incoming;
       long long request_started=monotonic_ms();
       if (exchange("status\n", reply, sizeof(reply)) == 0) {
@@ -1212,9 +1226,12 @@ static int panel(int heartbeat, int idle_seconds) {
             if (screen_awake && !first && old_brightness != on_level) brightness(on_level);
           }
           track_status(changed);
+          orbit_sample();
+          ob_wall_update();
         }
       }
     }
+    ob_code_tick(now);
     /* Node pages read their lists from the agent's cached view. */
     if ((page == NODES || page == GROUP) && now >= page_fetch_at && screen_awake)
       refresh_page();
@@ -1224,14 +1241,21 @@ static int panel(int heartbeat, int idle_seconds) {
       settling = 0; (void)!write(heartbeat, "R", 1);
     }
     if (settling && now >= settle_at && screen_awake) need_draw = 1;
-    if (data.charging == 1 && screen_awake && (page == MENU || page == OVERVIEW) && now >= charge_at) {
+    if (data.charging == 1 && screen_awake && ((page == MENU && orbit_classic) || page == OVERVIEW) && now >= charge_at) {
       charge_at = now + CHARGE_STEP_MS;
       charge_frame = (charge_frame + 1) % CHARGE_FRAMES;
       need_draw = 1;
     }
-    if (need_draw && screen_awake) {
+    /* The animation clock is independent of polling and idle deadlines. A
+     * pulse reuses the exact base raster and the current hit document. */
+    if (!screen_awake) ob_fx.key=0;
+    int pulse=!first&&!settling&&ob_fx_due(now);
+    if (pulse || (need_draw && (screen_awake || ob_gate() || (drawn_valid && strstr(drawn_html,"<!--share-->"))))) {
       struct drm_buf *frame = drm_draw_buf(&drm);
-      if (render_changed(frame, first || settling)) {
+      int rebuilt=need_draw && render_changed(frame, first || settling);
+      if (rebuilt || pulse) {
+        if(!rebuilt)copy_pixels(frame);
+        ob_fx_paint(frame,now);
         rotate_frame(frame);
         if (first || settling || memcmp(frame->map, drm.bufs[drm.cur_buf ^ 1].map,
                             (size_t)frame->pitch * H)) {
@@ -1511,6 +1535,10 @@ static char html_peak_page[64];
 /* Every page must fit the HTML buffer whole: a truncated document drops controls. */
 static void capture(struct drm_buf *b,const char *dir,const char *name) {
   char path[512];render(b);
+  if(ob_fx_key()) {
+    ob_fx=(struct ob_fx_timer){.key=ob_fx_key(),.since=1};
+    ob_fx_paint(b,6001);
+  }
   assert(strstr(html,"</body></html>")&&html_used<sizeof(html)-512);
   if(html_used>html_peak){html_peak=html_used;snprintf(html_peak_page,sizeof(html_peak_page),"%s",name);}
   snprintf(path,sizeof(path),"%s/%s.ppm",dir,name);dump(b,path);
@@ -2149,6 +2177,7 @@ static void uplink_tests(struct drm_buf *b,const char *dir) {
 #include "devui/imei_tests.h"
 #include "devui/usblan_tests.h"
 #include "devui/wifi_tests.h"
+#include "devui/orbit_tests.h"
 static void toolbox_tests(struct drm_buf *b, const char *dir) {
   char text[4096];
   struct snapshot s;
@@ -2326,6 +2355,7 @@ int main(int argc, char **argv) {
   rotate_frame(&padded);
   assert(padded.map[0]==4&&padded.map[W-1]==3&&padded.map[W]==0x1234);
   rotate_frame(&padded);assert(padded.map[0]==1);free(padded.map);
+  orbit_classic=1; /* Run all legacy navigation assertions against the classic layout. */
   char example[4096];
   snprintf(example,sizeof(example),
     "S 7 1 1 1 0 %llu 134217728 25165824 1 %llu\n"
@@ -2412,6 +2442,7 @@ int main(int argc, char **argv) {
   usblan_tests(&b,argv[1]);
   wifi_tests(&b,argv[1]);
   imei_tests(&b,argv[1]);
+  orbit_tests(&b,argv[1]);
   free(b.map);
   return 0;
 }

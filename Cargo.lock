@@ -2100,6 +2100,7 @@ dependencies = [
  "defmt",
  "jiff-core",
  "jiff-static",
+ "jiff-tzdb",
  "jiff-tzdb-platform",
  "log",
  "portable-atomic",
@@ -2415,7 +2416,7 @@ dependencies = [
 
 [[package]]
 name = "mu5250-installer"
-version = "1.2.9"
+version = "1.3.0"
 dependencies = [
  "cbc",
  "cipher",
@@ -3191,6 +3192,12 @@ dependencies = [
  "idna",
  "psl-types",
 ]
+
+[[package]]
+name = "qrcodegen"
+version = "1.8.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "4339fc7a1021c9c1621d87f5e3505f2805c8c105420ba2f2a4df86814590c142"
 
 [[package]]
 name = "quick-xml"
@@ -6111,11 +6118,14 @@ checksum = "b8848ee67ecc8aedbaf3e4122217aff892639231befc6a1b58d29fff4c2cabaa"
 
 [[package]]
 name = "zte-agent"
-version = "1.2.9"
+version = "1.3.0"
 dependencies = [
  "flate2",
+ "httpdate",
+ "jiff",
  "libc",
  "process-runner",
+ "qrcodegen",
  "serde",
  "serde_json",
  "serde_norway",

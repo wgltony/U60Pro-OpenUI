@@ -41,7 +41,12 @@ const SOURCES: Record<string, string> = {
 export function deriveAlerts(data: HomeData | null): Alert[] {
   if (!data) return []
   const alerts: Alert[] = []
-  const { battery, thermal } = data
+  const { battery, thermal, active_traffic: live, budget_gb: gb } = data
+  if (live?.fallback_secs != null) alerts.push({ level: 'warning', message: t('Relay lost. This connection may use mobile data.') })
+  if (gb && gb > 0 && live?.cycle_bytes != null) {
+    const pct = live.cycle_bytes / (gb * 1e7)
+    if (pct >= 80) alerts.push({ level: pct >= 95 ? 'error' : 'warning', message: t('Mobile usage reached {n}% of the {gb} GB allowance.', { n: pct >= 100 ? 100 : pct >= 95 ? 95 : 80, gb }) })
+  }
   for (const [source, freshness] of Object.entries(data.sources ?? {})) {
     if (freshness.stale) {
       const age = freshness.age_ms == null ? t('no successful reading') : t('last reading {n}s ago', { n: Math.floor(freshness.age_ms / 1000) })

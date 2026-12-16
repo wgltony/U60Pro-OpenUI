@@ -44,3 +44,25 @@ back_parameter*
 *.key
 *.pem
 *.tsbuildinfo
+
+# Personal agent/browser settings and live router state are never release inputs.
+/.claude/
+/.dsh/
+/data/
+/private/
+/backups/
+/recovery/
+/tailscale/
+/clash/
+/wireguard/
+tailscaled.state*
+*.har
+/clash.yaml
+/clash.yml
+/config.yaml
+/config.yml
+/subscriptions.json
+/wifi-uplink.json
+/openui-zone.json
+/earth.json
+/panel.lock

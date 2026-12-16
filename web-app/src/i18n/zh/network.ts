@@ -267,4 +267,9 @@ export default {
   'Wi-Fi allowlist mode is on; blocking is unavailable': 'Wi-Fi 白名单模式已开启，无法使用拉黑功能',
   'Unblock': '解除拉黑',
   'Unblocking one entry also unblocks the other MACs saved under the same name. Blocking is shared with the device screen.': '解除其中一条会同时解除同名设备的其他 MAC。拉黑名单与设备屏幕共用。',
+  'Show password': '显示密码',
+  'Hide password': '隐藏密码',
+  'Show join QR code': '显示入网二维码',
+  'Scan to join {ssid}': '扫码加入 {ssid}',
+  'Point a phone camera at the code. It hides itself in {n} s.': '用手机相机扫描即可连接，{n} 秒后自动隐藏。',
 } satisfies Dict

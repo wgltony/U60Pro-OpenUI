@@ -1047,6 +1047,34 @@ pub fn speed_record(step: u32, points: &[(u32, u32)]) -> String {
     format!("G\t{step}\t{}\t{}\n", list(|p| p.0), list(|p| p.1))
 }
 
+/// j v1 carries a civil date for gmtime_r and a matching HH:MM. Billing stays UTC.
+pub fn traffic_record(t: &crate::system::ActiveTraffic, epoch: u64) -> String {
+    let n = |v: Option<u64>| v.map_or_else(|| "-".into(), |x| x.to_string());
+    let p = crate::orbit::current();
+    let local = crate::clock_sync::local_epoch(epoch);
+    let clock = local.map_or_else(
+        || "-".into(),
+        |t| format!("{:02}:{:02}", t / 3600 % 24, t / 60 % 60),
+    );
+    format!(
+        "j\t1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        t.source,
+        n(t.down_kbps.map(u64::from)),
+        n(t.up_kbps.map(u64::from)),
+        n(t.today_bytes),
+        n(t.cycle_bytes),
+        n(t.fallback_secs),
+        n(t.fallback_bytes),
+        clock,
+        p.revision,
+        p.flags(),
+        p.budget_gb,
+        n(crate::alerts::unread().map(u64::from)),
+        n(local),
+        crate::monitor::panel(epoch)
+    )
+}
+
 pub fn toolbox_record(v: &Value) -> String {
     let i = |k: &str| v[k].as_i64().unwrap_or(0);
     let u = |k: &str| v[k].as_u64().unwrap_or(0);
@@ -1119,9 +1147,13 @@ pub fn wifi_records(
         .collect();
     wifi.sort_by_key(|c| std::cmp::Reverse(c["signal_dbm"].as_i64().unwrap_or(-200)));
     for c in wifi.into_iter().take(16) {
+        let mac = c["mac"].as_str().unwrap_or("").to_lowercase();
+        let rates = crate::monitor::rates(&mac)
+            .map(|[d, u]| format!("\t{d}\t{u}"))
+            .unwrap_or_default();
         out.push_str(&format!(
-            "I\t{}\t{}\t{}\t{}\t{}\t{}\n",
-            c["mac"].as_str().unwrap_or("").to_lowercase(),
+            "I\t{}\t{}\t{}\t{}\t{}\t{}{rates}\n",
+            mac,
             if c["wifi_band"] == "5 GHz" { 5 } else { 2 },
             c["signal_dbm"].as_i64().unwrap_or(0),
             c["connected_secs"].as_u64().unwrap_or(0),

@@ -1,6 +1,7 @@
 import { useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import { useHome } from '../../app/HomeContext'
+import { serviceLabel } from '../../data/cellular'
 import { formatBandwidthMHz, qualityText, rsrpQuality, rsrqColorClass, sinrColorClass, sumBandwidthMHz } from '../../format'
 import { t, N_ } from '../../i18n'
 import type { CarrierComponent } from '../../types'
@@ -146,7 +147,7 @@ function CarrierTable({ carriers, tech }: { carriers: CarrierComponent[]; tech: 
                   <td className="tnum py-1.5 pr-3 text-ink">{c.earfcn}</td>
                   <td className="tnum py-1.5 pr-3 text-ink2">{c.bandwidth}</td>
                   <td className="tnum py-1.5 pr-3 text-ink2">
-                    {c.freq ? `${c.freq.toFixed(1)} MHz` : '\u2014'}
+                    {c.freq ? `${c.freqInferred ? '≈' : ''}${c.freq.toFixed(1)} MHz` : '\u2014'}
                   </td>
                   <td className={`tnum py-1.5 pr-3 font-semibold ${qualityText(rsrpQuality(c.rsrp))}`}>
                     {c.rsrp ?? '\u2014'}
@@ -201,7 +202,7 @@ function CarrierTable({ carriers, tech }: { carriers: CarrierComponent[]; tech: 
                   {isNR ? 'ARFCN' : 'EARFCN'} {c.earfcn}
                 </span>
                 <span>{t('BW')} {c.bandwidth}</span>
-                {c.freq != null && <span>{c.freq.toFixed(1)} MHz</span>}
+                {c.freq != null && <span>{c.freqInferred ? '≈' : ''}{c.freq.toFixed(1)} MHz</span>}
               </div>
             </div>
           )
@@ -249,7 +250,7 @@ export default function Overview() {
           <div>
             <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Connection')}</p>
             <p className={`mt-0.5 text-sm font-bold ${data.no_sim ? 'text-warn' : 'text-ink'}`}>
-              {data.no_sim ? t('No SIM') : data.type ?? '\u2014'}
+              {data.type || serviceLabel(data) || '—'}
             </p>
           </div>
           <div>

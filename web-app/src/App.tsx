@@ -8,6 +8,8 @@ import { ConfirmHost, Toaster } from './ui/feedback'
 import { applyLang, getLang, type Lang } from './i18n'
 import { api } from './data/api'
 
+const Plus = lazy(() => import('./features/plus/Plus'))
+const SmsTab = lazy(() => import('./features/modem/SmsTab'))
 const HomePage = lazy(() => import('./features/home/HomePage'))
 const SignalGroup = lazy(() => import('./features/signal/SignalGroup'))
 const NetworkGroup = lazy(() => import('./features/network/NetworkGroup'))
@@ -19,7 +21,23 @@ const SystemGroup = lazy(() => import('./features/system/SystemGroup'))
 
 export default function App() {
   const [authed, setAuthed] = useState(hasToken())
-  const [group, setGroup] = useState<Group>('home')
+  const [group, setGroup] = useState<Group>(() => location.hash === '#apn' ? 'modem' : location.hash === '#sms' ? 'sms' : location.hash === '#plus' ? 'plus' : 'home')
+  useEffect(() => {
+    const open = () => {
+      if (location.hash === '#apn') setGroup('modem')
+      if (location.hash === '#sms') setGroup('sms')
+      if (location.hash === '#plus') setGroup('plus')
+    }
+    window.addEventListener('hashchange', open)
+    return () => window.removeEventListener('hashchange', open)
+  }, [])
+  function navigate(next: Group) {
+    const nextHash = next === 'modem' ? '#apn' : next === 'sms' || next === 'plus' ? `#${next}` : ''
+    if (['#sms', '#plus', '#apn'].includes(location.hash) || nextHash) {
+      history.replaceState(null, '', location.pathname + location.search + nextHash)
+    }
+    setGroup(next)
+  }
   const { theme, toggle } = useTheme()
   const [lang, setLang] = useState<Lang>(getLang())
   const toggleLang = () => {
@@ -54,8 +72,10 @@ export default function App() {
       {/* Remounting on a language switch re-renders every t() call; polled data is cached. */}
       <Fragment key={lang}>
       <HomeProvider fast={group === 'home' || group === 'signal'}>
-        <Shell group={group} onNavigate={setGroup} theme={theme} onToggleTheme={toggle} lang={lang} onToggleLang={toggleLang}>
-          {group === 'home' && <HomePage onNavigate={setGroup} />}
+        <Shell group={group} onNavigate={navigate} theme={theme} onToggleTheme={toggle} lang={lang} onToggleLang={toggleLang}>
+          {group === 'home' && <HomePage onNavigate={navigate} />}
+          {group === 'sms' && <SmsTab />}
+          {group === 'plus' && <Plus />}
           {group === 'uplink' && <UplinkPage />}
           {group === 'signal' && <SignalGroup />}
           {group === 'network' && <NetworkGroup />}

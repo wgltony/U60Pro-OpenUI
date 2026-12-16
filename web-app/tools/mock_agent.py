@@ -10,6 +10,7 @@ Usage:  python3 web-app/tools/mock_agent.py [--port 9090]
 import argparse
 import hashlib
 import json
+import math
 import random
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -32,6 +33,7 @@ def jitter(base, pct=0.15):
 def signal_raw():
     return {
         "network_type": "ENDC",
+        "service": "online",
         "network_provider_fullname": "Telstra",
         "network_provider": "Telstra",
         "signalbar": "4",
@@ -68,10 +70,31 @@ def signal_raw():
     }
 
 
+# Like agent/src/system/traffic.rs: kbit/s pairs, oldest first, one per 2 s.
+TRAFFIC = [(int(380_000 + 230_000 * abs((i % 17) - 8) / 8), int(24_000 + 15_000 * abs((i % 11) - 5) / 5)) for i in range(60)]
+
+
+def active_traffic(rx, tx):
+    TRAFFIC.append((int(rx * 8 / 1000), int(tx * 8 / 1000)))
+    del TRAFFIC[:-60]
+    return {
+        "source": "c",
+        "down_kbps": TRAFFIC[-1][0],
+        "up_kbps": TRAFFIC[-1][1],
+        "today_bytes": 2_468_000_000,
+        "cycle_bytes": 68_700_000_000,
+        "fallback_secs": None,
+        "fallback_bytes": None,
+        "history": [list(p) for p in TRAFFIC],
+    }
+
+
 def dashboard_batch():
     rx = jitter(610_000_000 / 8, 0.3)  # ~610 Mbps in bps
     tx = jitter(38_000_000 / 8, 0.3)
     return {
+        "active_traffic": active_traffic(rx, tx),
+        "budget_gb": STATE["earth"]["budget_gb"],
         "device": {
             "hostname": "U60-Pro",
             "uptime_secs": uptime(),
@@ -191,7 +214,8 @@ def wifi_defaults():
         "txpower_2g": "100", "txpower_5g": "100",
         "country_code": "AU",
         "ssid_2g": "U60Pro-Home", "ssid_5g": "U60Pro-Home",
-        "key_2g": "", "key_5g": "", "has_key_2g": True, "has_key_5g": True,
+        # Public synthetic password, only for the local QR demo; never a router key.
+        "key_2g": "demo-wifi-only", "key_5g": "demo-wifi-only", "has_key_2g": True, "has_key_5g": True,
         "encryption_2g": "psk3-mixed", "encryption_5g": "psk3-mixed",
         "hidden_2g": "0", "hidden_5g": "0",
         "clients_2g": 1, "clients_5g": 2, "clients_total": 3,
@@ -1187,7 +1211,39 @@ STATE["core"] = {"installed": {"version": "flclash-d0c8d44-openui-ca20260925", "
 STATE["core_run"] = None
 
 STATE["screen_settings"] = {"revision": 1, "shortcut_enabled": False, "brightness": 128, "idle_seconds": 120, "home_page": "menu", "menu_items": ["overview", "proxy", "wireguard", "clash"], "language": "zh", "open_at_boot": False, "idle_sleep": True}
+# Like agent/src/orbit.rs: dashboard preferences beside, not inside, the DevUI settings.
+STATE["earth"] = {"revision": 0, "budget_gb": 100, "midnight": False, "system_card": False, "hide_names": False,
+                  "skip_glance": False, "classic": False, "clock_shift_minutes": 0}
 STATE["screen"] = {"available": True, "verified": True, "running": False, "state": "idle", "settings_revision": 1, "shortcut": {"available": True, "message": "Shortcut disabled"}}
+
+
+def clock_status():
+    """Synthetic clock report: no carrier, geolocation service or device access."""
+    return {
+        "config": {"revision": 1, "mode": "auto", "zone": "Australia/Sydney", "offset": 660, "source": "network"},
+        "location": {"uplink": "mobile", "carrier": 660, "ip_zone": "Australia/Sydney",
+                     "checking": False, "pending": False, "conflict": False, "save_failed": False},
+        "state": "verified", "utc": int(time.time()), "offset": 660, "skew": 0, "age": 14,
+        "corrections": 1, "last_delta": 2,
+    }
+
+
+def monitor_status():
+    now = int(time.time())
+    day = now // 86400
+    return {
+        "config": {"revision": 1, "wifi": None, "mobile": None, "offset": 660, "zone": "Australia/Sydney", "caps": {}},
+        "now": now, "device_zone": "Australia/Sydney", "schedule_minute": (now // 60 + 660) % 1440,
+        "clients": {"02:00:00:00:00:01": {"band": "5", "down": 3120000000, "up": 416000000, "online": True, "kbps": [32600, 1800]},
+                    "02:00:00:00:00:02": {"band": "5", "down": 1480000000, "up": 87000000, "online": True, "kbps": [5600, 320]},
+                    "02:00:00:00:00:03": {"band": "2.4", "down": 448000000, "up": 21000000, "online": True, "kbps": [920, 85]}},
+        "signal": [[now - (59-i)*15, -82 + round(4*math.sin(i*.25)),
+                    18 + round(3*math.cos(i*.19)), "5G NSA", "n78", "801"] for i in range(60)],
+        "days": {str(day-6+i): v for i, v in enumerate([1420000000, 2850000000, 860000000, 3200000000, 2120000000, 1740000000, 2468000000])},
+        "hardware": {"wifi": True, "mobile": True, "nfc": False, "power": False, "connected": "online"},
+        "caps_ok": None, "events": [], "neighbors": {}, "stale": False,
+    }
+
 
 # ── eSIM (agent/src/esim.rs): a removable eUICC with two profiles ───────────────
 ESIM_BUSY = "An eSIM job is already running"
@@ -1377,6 +1433,11 @@ ROUTES_GET = {
     "/api/esim": esim_status,
     "/api/screen": lambda: STATE["screen"],
     "/api/screen/settings": lambda: STATE["screen_settings"],
+    "/api/screen/earth": lambda: STATE["earth"],
+    "/api/screen/lock": lambda: {"enabled": False},
+    "/api/system/clock": clock_status,
+    "/api/monitor": monitor_status,
+    "/api/sms/alerts": lambda: {"enabled": False, "last_ok": None},
     "/api/dashboard": dashboard_batch,
     "/api/network/clients": clients,
     "/api/wifi/blocked": blocklist,
@@ -1547,6 +1608,17 @@ class Handler(BaseHTTPRequestHandler):
                 old.update(language=body["language"], revision=old["revision"] + 1)
                 STATE["screen"]["settings_revision"] = old["revision"]
             return self._send({"ok": True, "data": old})
+        if path == "/api/screen/earth":
+            old = STATE["earth"]
+            if set(body) != set(old) or any(not isinstance(body[k], bool) for k in old if k not in ("revision", "budget_gb", "clock_shift_minutes")):
+                return self._send({"ok": False, "error": "Invalid Earth settings"}, 400)
+            if not 0 <= body["budget_gb"] <= 100_000 or not -840 <= body["clock_shift_minutes"] <= 840:
+                return self._send({"ok": False, "error": "Invalid Earth settings"}, 400)
+            if body["revision"] != old["revision"]:
+                return self._send({"ok": False, "error": "Earth settings have changed. Reload and try again."}, 409)
+            if body != old:
+                STATE["earth"] = {**body, "revision": old["revision"] + 1}
+            return self._send({"ok": True, "data": STATE["earth"]})
         if path == "/api/screen/settings":
             old = STATE["screen_settings"]
             if body.get("expected_revision") != old["revision"]:

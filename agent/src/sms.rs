@@ -32,6 +32,11 @@ fn command_status(object: &str, command: u8) -> Result<i64, String> {
         .ok_or_else(|| "WMS returned no command status".to_string())
 }
 
+pub fn unread_count() -> Option<u32> {
+    let v = ubus::call(&wms_object(), "zwrt_wms_get_wms_capacity", Some("{}")).ok()?;
+    value_i64(v.get("sms_dev_unread_num"))?.try_into().ok()
+}
+
 pub fn sms_capabilities(_state: &AppState) -> (u16, Value) {
     let object = wms_object();
     match command_status(&object, 1) {
@@ -142,8 +147,8 @@ fn validate_recipient(number: &str) -> Result<(), String> {
 
 fn encode_message(message: &str) -> String {
     message
-        .chars()
-        .map(|character| format!("{:04X}", character as u32))
+        .encode_utf16()
+        .map(|unit| format!("{unit:04X}"))
         .collect()
 }
 
@@ -215,7 +220,7 @@ pub fn sms_send(_state: &AppState, body: &[u8]) -> (u16, Value) {
     if let Err(error) = validate_recipient(&request.number) {
         return (400, json!({"ok": false, "error": error}));
     }
-    let length = request.message.chars().count();
+    let length = request.message.encode_utf16().count();
     if length == 0 || length > 160 || request.message.chars().any(|character| character == '\0') {
         return (
             400,
@@ -314,7 +319,7 @@ mod tests {
     #[test]
     fn stock_ucs_encoding_handles_ascii_and_astral_unicode() {
         assert_eq!(encode_message("Hi"), "00480069");
-        assert_eq!(encode_message("😀"), "1F600");
+        assert_eq!(encode_message("😀"), "D83DDE00");
         assert_eq!(encode_type("Hello"), "GSM7_default");
         assert_eq!(encode_type("你好"), "UNICODE");
     }

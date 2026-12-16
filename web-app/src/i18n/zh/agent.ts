@@ -10,6 +10,8 @@ export default {
   'Invalid response from agent ({status})': 'Agent 返回了无效响应（{status}）',
   'request failed ({status})': '请求失败（{status}）',
   'Invalid LAN reconnect address': '无效的局域网重连地址',
+  'Invalid time zone': '无法识别时区，请从列表选择地区或输入有效的 IANA 时区名。',
+  'Settings changed; refresh first': '设置已更改，请刷新后再试。',
   'CSV download failed ({status})': 'CSV 下载失败（{status}）',
   'Invalid CSV response': '无效的 CSV 响应',
 
@@ -405,6 +407,8 @@ export default {
   'DevUI settings changed. Reload before saving.': 'DevUI 设置已更改，请重新加载后再保存。',
   'Revision limit reached': '修订次数已达上限',
   'Cannot save DevUI settings': '无法保存 DevUI 设置',
+  'Invalid Earth settings': '无效的地球首页设置',
+  'Earth settings have changed. Reload and try again.': '地球首页设置已在别处更改，请重新加载后再试。',
   'Brightness must be between 20 and 255': '亮度必须在 20 到 255 之间',
   'Idle return must be between 30 and 600 seconds': '空闲返回时间必须在 30 到 600 秒之间',
   'Choose at least one menu item': '请至少选择一个菜单项',

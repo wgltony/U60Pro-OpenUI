@@ -38,7 +38,12 @@ def main():
         if (any(p in {'node_modules', 'target', 'dist', 'build', 'firmware', 'venv', 'env', '__pycache__'}
                 or p.startswith('.venv') for p in parts)
             or path.suffix.lower() in {'.qcow2', '.vmdk', '.vdi', '.pyc', '.pyo'}
-            or path.name.startswith(('.env', 'back_parameter'))
+            or path.name.startswith(('.env', 'back_parameter', 'tailscaled.state'))
+            or any(p in {'.claude', '.dsh'} for p in parts)
+            or name.startswith(('data/', 'private/', 'backups/', 'recovery/', 'tailscale/', 'clash/', 'wireguard/'))
+            or path.suffix.lower() == '.har'
+            or name in {'clash.yaml', 'clash.yml', 'config.yaml', 'config.yml', 'subscriptions.json',
+                        'wifi-uplink.json', 'openui-zone.json', 'earth.json', 'panel.lock'}
             or path.name in {'dashboard-access.json', 'deployment-result.json', 'adb-lock-investigation.md',
                              'device_report.json', 'ubus_probe_report.json'}
             or name.startswith(('scripts/emulat', 'scripts/test-emulator-', 'installer/assets/platform-tools/'))

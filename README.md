@@ -9,7 +9,7 @@
 本仓库是 [acloudpeng/U60Pro-OpenUI](https://github.com/acloudpeng/U60Pro-OpenUI) 的分支，
 延续 [MU5250-OpenUI](https://github.com/dklasens/MU5250-OpenUI) 以及[致谢](#致谢)中列出的工作。
 
-![网页控制台：首页、无线中继、Clash 和 Tailscale 设置、客户端、DevUI 设置](docs/images/readme/zh/web-tour.gif)
+![新版网页控制台：首页、监控、短信、定时、时间与信号](docs/images/readme/zh/web-tour.gif)
 
 | 服务 | 地址 |
 | --- | --- |
@@ -20,6 +20,20 @@
 > [!WARNING]
 > 只在 `MU5250_HW1.0` + `CN_ZTE_MU5250V1.0.0B31` 上测试过。安装会开启 ADB、关闭固件自动更新，
 > 并改动设备的启动脚本。动手之前请先读 [安全说明](docs/SAFETY.md)（英文）。
+
+## v1.3.0 · Aurora / Earth
+
+[下载新版](https://github.com/wgltony/U60Pro-OpenUI/releases/tag/v1.3.0) · [新增功能与边界](docs/FEATURES-1.3.md) · [☕ Buy me a coffee · PayPal](https://paypal.me/wgltony)
+
+- **全新原生屏幕**：清晰地球背景、柔光卡片、唤醒摘要与横滑仪表盘；支持纯黑/减少动效、经典菜单、自选壁纸和独立 DevUI PIN。
+- **随手扫码**：屏幕和网页 Wi-Fi 入网二维码；短信、管理页与 APN 的网页入口仍需登录。二维码限时展示，不上传密码。
+- **短信与监控**：收发/回复/删除短信、可选 Bark 未读数通知、七天用量、信号历史、客户端排行、可选限速和定时开关。
+- **联网更可靠**：蜂窝/中继速率分开计数、SIM 感知 APN 学习、真实服务状态、摆位 A/B 与明确确认的诊断工具。
+- **自动时间与时区**：校验 UTC，结合运营商与当前物理上行的 IP 时区；支持城市/夏令时或固定偏移，定时任务绑定保存的时区。
+
+不新增 DNS 广告拦截服务。个人 Tailscale 身份、Clash 订阅、Wi-Fi 密码和设备备份不在仓库或发布附件中。自动 IP 时区和自选 Bark 会访问外部服务，详见[隐私与功能边界](docs/FEATURES-1.3.md)。
+
+![Aurora / Earth：唤醒、首页、蜂窝和系统页，均为模拟数据](docs/images/readme/zh/earth-overview.png)
 
 ## 一条命令安装
 
@@ -53,15 +67,24 @@ bash install.sh               # 安装；加 --with-tailscale 同时安装 Tails
 | ![Clash 设置向导](docs/images/readme/zh/web-proxy-clash.png)<br>**Clash**：分步设置向导、订阅、节点、按设备分流 | ![Tailscale](docs/images/readme/zh/web-proxy-tailscale.png)<br>**Tailscale**：网页上登录、出口节点、远程管理 |
 | ![WireGuard](docs/images/readme/zh/web-proxy-wireguard.png)<br>**WireGuard**：导入配置、按设备分流、隧道状态 | ![客户端](docs/images/readme/zh/web-clients.png)<br>**客户端**：Wi-Fi / USB / 网线设备，一键拉黑和解除 |
 | ![信号](docs/images/readme/zh/web-signal.png)<br>**信号**：5G / LTE 载波、小区信息、频段与小区锁定 | ![eSIM](docs/images/readme/zh/web-esim.png)<br>**eSIM**：切换、下载、重命名、删除配置文件 |
-| ![DevUI 设置](docs/images/readme/zh/web-devui.png)<br>**DevUI**：打开触摸屏菜单、打开方式、亮度和闲置设置 | ![工具](docs/images/readme/zh/web-tools.png)<br>**系统 → 工具**：路由器日志、信号与连接事件记录 |
+| ![DevUI 设置](docs/images/readme/zh/web-devui.png)<br>**DevUI**：自动时间、时区、壁纸、外观与 PIN | ![监控](docs/images/readme/zh/web-monitor.png)<br>**监控**：信号历史、七天用量、排行与限速 |
+| ![Wi-Fi 二维码](docs/images/readme/zh/web-wifi-qr.png)<br>**Wi-Fi 扫码**：仅演示密码，限时展示 | ![短信](docs/images/readme/zh/web-sms.png)<br>**短信**：收发、回复与自选未读数提醒 |
+| ![定时任务](docs/images/readme/zh/web-schedules.png)<br>**定时**：保存在指定时区的 Wi-Fi / 蜂窝开关 | ![手机首页](docs/images/readme/zh/web-mobile.png)<br>**手机访问**：响应式控制台 |
 
 ### 触摸屏（DevUI）
 
-<p align="center"><img src="docs/images/readme/zh/screen-tour.gif" width="240" alt="触摸屏菜单演示"></p>
+<p align="center"><img src="docs/images/readme/zh/screen-tour.gif" width="240" alt="Aurora / Earth 触摸屏演示"></p>
 
 | | | | |
 | --- | --- | --- | --- |
-| ![主菜单](docs/images/readme/zh/screen-menu.png)<br>首页：上行、网速、代理、在线设备与功能入口 | ![无线中继](docs/images/readme/zh/screen-relay.png)<br>无线中继 | ![键盘](docs/images/readme/zh/screen-keyboard.png)<br>屏幕键盘输入密码 | ![已连接设备](docs/images/readme/zh/screen-wifi-devices.png)<br>已连接设备与踢出 |
+| ![首页](docs/images/readme/zh/earth-home.png)<br>速率与用量 | ![蜂窝](docs/images/readme/zh/earth-network.png)<br>实际服务状态 | ![工具](docs/images/readme/zh/earth-control.png)<br>快捷工具 | ![PIN](docs/images/readme/zh/earth-lock.png)<br>DevUI 独立 PIN |
+| ![七天](docs/images/readme/zh/earth-week.png)<br>七天用量 | ![摆位](docs/images/readme/zh/earth-compare.png)<br>摆位 A/B | ![温度](docs/images/readme/zh/earth-thermal.png)<br>温度监测 | ![SIM](docs/images/readme/zh/earth-sim.png)<br>SIM 与 APN |
+
+**保留的经典菜单与工具页**（可从新版“全部工具”进入）：
+
+| | | | |
+| --- | --- | --- | --- |
+| ![经典菜单](docs/images/readme/zh/screen-menu.png)<br>首页：上行、网速、代理、在线设备与功能入口 | ![无线中继](docs/images/readme/zh/screen-relay.png)<br>无线中继 | ![键盘](docs/images/readme/zh/screen-keyboard.png)<br>屏幕键盘输入密码 | ![已连接设备](docs/images/readme/zh/screen-wifi-devices.png)<br>已连接设备与踢出 |
 | ![Tailscale](docs/images/readme/zh/screen-tailscale.png)<br>Tailscale 出口节点 | ![Clash](docs/images/readme/zh/screen-clash.png)<br>Clash 模式与节点 | ![WireGuard](docs/images/readme/zh/screen-wireguard.png)<br>WireGuard | ![eSIM](docs/images/readme/zh/screen-esim.png)<br>eSIM 切换 |
 | ![信号](docs/images/readme/zh/screen-signal.png)<br>信号、网络制式与速率曲线 | ![电池](docs/images/readme/zh/screen-battery.png)<br>电池与充电上限 | ![概览](docs/images/readme/zh/screen-overview.png)<br>概览与 USB 网络共享 | ![电源菜单](docs/images/readme/zh/screen-power-menu.png)<br>长按电源键菜单 |
 
@@ -81,7 +104,7 @@ bash install.sh               # 安装；加 --with-tailscale 同时安装 Tails
   见 [Wi-Fi 中继文档](docs/WIFI-UPLINK.md)。
 - **Wi-Fi 与客户端**：2.4G / 5G 开关、发射功率；查看已连接设备，在网页或触摸屏上拉黑 / 解除拉黑（按设备名识别随机 MAC）。
 - **信号与蜂窝**：载波和小区详情、网络制式、频段与小区锁定、APN、短信、流量统计、TTL（预设值或自定义 1–255）。
-- **开发中的 IMEI / NV 事务**（源码安装显式 `--with-imei`）：网页信号页与 DevUI 信号块共享检查、预览、二次确认、备份、恢复及重启后验证。**未实机验收，v1.2.2 发布包不含此功能**；不是任意 NV 编辑器。见[边界与操作说明](docs/IMEI.zh.md)。
+- **开发中的 IMEI / NV 事务**（源码安装显式 `--with-imei`）：网页信号页与 DevUI 信号块共享检查、预览、二次确认、备份、恢复及重启后验证。**未实机验收，v1.3.0 标准附件不含 IMEI/NV helper**；不是任意 NV 编辑器。见[边界与操作说明](docs/IMEI.zh.md)。
 - **eSIM**：管理 SIM 卡槽里可插拔 eUICC 卡（9eSIM、5ber、eSTK.me 等）上的配置文件，功能对标 Android 上的 EasyEUICC：
   网页上切换、重命名、删除，用激活码或二维码图片下载，处理通知；触摸屏上切换。基于 lpac。见 [eSIM 文档](docs/ESIM.md)。
 - **电池与系统**：充电上限、温度和资源监控、清理厂商服务和释放内存、关机和重启。
@@ -110,7 +133,7 @@ bash install.sh               # 安装；加 --with-tailscale 同时安装 Tails
    启动页在下次打开 DevUI 时生效。
 
 开机打开和连按快捷方式默认关闭。原厂锁屏挡不住连按：锁屏时连按四次，同样会打开 DevUI。
-屏幕上始终有 **原厂界面** 和 **返回**（左上角）。退出 DevUI 不影响网络。
+Aurora / Earth 首页可横滑切页；系统页可返回原厂界面，并通过“全部工具”进入经典菜单。经典工具页保留返回导航。退出 DevUI 不影响网络。独立 PIN 仅保护 DevUI，不锁定原厂界面和电源菜单。
 
 ## 设备
 
@@ -221,6 +244,16 @@ sh screen/build.sh --preview      # 触摸屏的本机预览和自测，渲染�
 - 以下为英文：[部署](docs/DEPLOYMENT.md)、[安全](docs/SAFETY.md)、[控制台](docs/DASHBOARD.md)、[触摸屏](docs/SCREEN.md)、
   [Clash](docs/CLASH.md)、[WireGuard](docs/WIREGUARD.md)、[Wi-Fi 中继](docs/WIFI-UPLINK.md)、[eSIM](docs/ESIM.md)、
   [Agent API](docs/AGENT.md)、[操作手册](docs/OPERATIONS.md)
+
+## ☕ 请我喝杯咖啡
+
+如果这个项目帮到了你，欢迎随意留一点 tip；**完全自愿、金额随意，不解锁付费功能，也不影响使用或反馈问题**。
+
+**[Buy me a coffee · PayPal](https://paypal.me/wgltony)** — 点击链接，或用手机相机扫描：
+
+<a href="https://paypal.me/wgltony"><img src="docs/images/paypal-tip.png" width="200" alt="扫描访问 PayPal 自愿打赏链接"></a>
+
+二维码只包含上方公开链接，没有预填金额。付款由 PayPal 处理，确认前请核对收款人；支持范围以所在地区和账户为准。仓库通过 GitHub 官方的 [FUNDING.yml 自定义链接](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository)显示 Sponsor 入口，不代表开通 GitHub Sponsors 收款。
 
 ## 致谢
 

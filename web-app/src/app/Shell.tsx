@@ -2,14 +2,15 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAlerts, useHome } from './HomeContext'
 import {
-  IActivity, IBattery, IBolt, ICpu, IGauge, IGlobe, IHome, IMonitor, IMoon, IPower, IRestart, ISignal, ISim, ISun, IThermo, IWifi, IX,
+  IMessage, IActivity, IBattery, IBolt, ICpu, IGauge, IGlobe, IHome, IMonitor, IMoon, IPower, IRestart, ISignal, ISim, ISun, IThermo, IWifi, IX,
 } from '../icons'
 import { Spinner } from '../ui/primitives'
 import { powerAction } from './power'
+import { serviceLabel } from '../data/cellular'
 import { formatSpeed } from '../format'
 import { N_, t, type Lang } from '../i18n'
 
-export type Group = 'home' | 'uplink' | 'signal' | 'network' | 'proxy' | 'modem' | 'devui' | 'system'
+export type Group = 'home' | 'uplink' | 'signal' | 'network' | 'proxy' | 'modem' | 'devui' | 'system' | 'sms' | 'plus'
 
 type NavIcon = (p: { size?: number; className?: string }) => ReactNode
 
@@ -18,6 +19,8 @@ export const NAV: { id: Group; label: string; hint: string; icon: NavIcon }[] = 
   { id: 'uplink', label: N_('Wi-Fi repeater'), hint: N_('Manage upstream Wi-Fi networks'), icon: (p) => <IWifi {...p} /> },
   { id: 'proxy', label: N_('Proxy'), hint: N_('WireGuard and Clash'), icon: (p) => <IActivity {...p} /> },
   { id: 'network', label: N_('Network'), hint: N_('Clients, Wi-Fi and relay'), icon: (p) => <IGlobe {...p} /> },
+  { id: 'sms', label: N_('SMS'), hint: N_('Inbox and push alerts'), icon: (p) => <IMessage {...p} /> },
+  { id: 'plus', label: N_('Monitor'), hint: N_('Usage, limits and schedules'), icon: (p) => <IGauge {...p} /> },
   { id: 'signal', label: N_('Signal'), hint: N_('Radio metrics and locking'), icon: (p) => <ISignal {...p} /> },
   { id: 'modem', label: N_('Modem'), hint: N_('APN, eSIM, data, TTL and SMS'), icon: (p) => <ISim {...p} /> },
   { id: 'devui', label: N_('DevUI'), hint: N_('The device screen'), icon: (p) => <IMonitor {...p} /> },
@@ -77,22 +80,26 @@ function StatusChip({ onClick, children, title }: { onClick?: () => void; childr
 
 /** Signal, speed, battery and load: always on screen, one poll for all of them. */
 function StatusStrip({ onNavigate, className = '' }: { onNavigate: (g: Group) => void; className?: string }) {
-  const { data } = useHome()
+  const { data, error } = useHome()
   if (!data) return null
   const sig = data.signal
   const batt = data.battery
-  const spd = data.speed
+  const live = data.active_traffic
+  const noSession = !!serviceLabel(sig) && sig?.service !== 'online' && !data.sources?.signal?.stale
+  const relay = live?.source === 'r' || live?.source === 'g'
+  const spd = error || live?.source === '-' || (noSession && !relay) ? null : !live ? data.speed : live.down_kbps == null || live.up_kbps == null ? null
+    : { rx_bps: live.down_kbps * 125, tx_bps: live.up_kbps * 125 }
   const cpu = data.cpu
   const mem = data.memory
   const temp = data.thermal?.cpu_temp_c
-  const rsrp = sig?.lte_carriers?.[0]?.rsrp ?? sig?.nr_carriers?.[0]?.rsrp ?? sig?.rsrp
+  const rsrp = sig?.nr_carriers?.[0]?.rsrp ?? sig?.lte_carriers?.[0]?.rsrp ?? sig?.rsrp
   const tone = rsrp == null ? 'text-ink3' : rsrp >= -95 ? 'text-ok' : rsrp >= -110 ? 'text-warn' : 'text-danger'
 
   return (
     <div className={`no-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto ${className}`}>
-      <StatusChip onClick={() => onNavigate('signal')} title={t('Signal')}>
-        <ISignal size={14} className={tone} />
-        <span className="font-semibold text-ink">{sig?.no_sim ? t('No SIM') : sig?.type ?? '—'}</span>
+      <StatusChip onClick={() => onNavigate(noSession ? 'modem' : 'signal')} title={noSession ? t('APN details') : t('Signal')}>
+        <ISignal size={14} className={noSession ? 'text-warn' : tone} />
+        <span className="font-semibold text-ink">{noSession ? serviceLabel(sig) : sig?.type || serviceLabel(sig) || '—'}</span>
         {rsrp != null && <span className="tnum">{rsrp} dBm</span>}
       </StatusChip>
       {spd && (
@@ -286,6 +293,7 @@ export default function Shell({
   onToggleLang: () => void
   children: ReactNode
 }) {
+  const unread = useHome().data?.sms_unread
   const [more, setMore] = useState(false)
   const mainRef = useRef<HTMLElement>(null)
 
@@ -295,15 +303,15 @@ export default function Shell({
   }, [group])
 
   return (
-    <div className="flex h-full bg-bg">
+    <div className="earth-shell flex h-full bg-bg">
       {/* Desktop sidebar */}
-      <aside className="hidden w-60 shrink-0 flex-col border-r border-line/8 bg-surface lg:flex">
+      <aside className="hidden w-56 shrink-0 flex-col overflow-y-auto border-r border-line/8 bg-surface lg:flex">
         <div className="flex items-center gap-3 px-5 pb-6 pt-6">
-          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-accent text-white shadow-card">
+          <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-gradient-to-br from-blue-400 via-blue-600 to-violet-600 text-white shadow-card">
             <ISignal size={18} />
           </div>
           <div className="min-w-0">
-            <p className="truncate text-[14px] font-bold text-ink">{t('Advanced admin')}</p>
+            <p className="truncate text-[14px] font-bold text-ink">{t('U60 Pro · OpenUI')}</p>
             <p className="tnum truncate text-[11px] text-ink3">{window.location.hostname}</p>
           </div>
         </div>
@@ -352,7 +360,7 @@ export default function Shell({
                 <div className="flex h-7 w-7 items-center justify-center rounded-lg bg-accent text-white">
                   <ISignal size={15} />
                 </div>
-                <span className="text-[14px] font-bold text-ink">{t('Advanced admin')}</span>
+                <span className="text-[14px] font-bold text-ink">{t('U60 Pro · OpenUI')}</span>
               </div>
               <StatusStrip onNavigate={onNavigate} className="-ml-2.5 hidden md:flex" />
               <div className="ml-auto flex shrink-0 items-center gap-0.5">
@@ -360,10 +368,11 @@ export default function Shell({
                   <LangButton lang={lang} onToggle={onToggleLang} />
                   <ThemeButton theme={theme} onToggle={onToggleTheme} />
                 </div>
+                {!!unread && <button className="rounded-full bg-accent/10 px-2 py-1 text-xs font-semibold text-accent" aria-label={t('SMS')} onClick={() => onNavigate('sms')}>✉ {unread}</button>}
                 <PowerMenu />
               </div>
             </div>
-            <div className="mx-auto max-w-shell px-2 pb-1.5 md:hidden">
+            <div className={`mx-auto max-w-shell px-2 pb-1.5 md:hidden ${group === 'home' ? 'hidden' : ''}`}>
               <StatusStrip onNavigate={onNavigate} />
             </div>
           </header>
@@ -395,7 +404,7 @@ export default function Shell({
                 <button
                   key={item.id}
                   onClick={() => onNavigate(item.id)}
-                  className={`flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[10.5px] font-semibold transition-colors ${
+                  className={`flex flex-1 flex-col items-center gap-0.5 pb-2 pt-2.5 text-[11px] font-semibold transition-colors ${
                     active ? 'text-accent' : 'text-ink3 hover:text-ink2'
                   }`}
                   aria-current={active ? 'page' : undefined}
@@ -407,7 +416,7 @@ export default function Shell({
             })}
             <button
               onClick={() => setMore(true)}
-              className={`flex flex-1 flex-col items-center gap-0.5 pb-1.5 pt-2 text-[10.5px] font-semibold transition-colors ${
+              className={`flex flex-1 flex-col items-center gap-0.5 pb-2 pt-2.5 text-[11px] font-semibold transition-colors ${
                 !PRIMARY.includes(group) ? 'text-accent' : 'text-ink3 hover:text-ink2'
               }`}
               aria-haspopup="dialog"

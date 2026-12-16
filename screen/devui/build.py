@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Build the DevUI renderer + OpenUI host; pinned sources, isolated native/cross objects."""
-import concurrent.futures, hashlib, json, os, pathlib, shlex, shutil, subprocess, sys, tarfile, urllib.request
+import concurrent.futures, hashlib, json, os, pathlib, shlex, shutil, struct, subprocess, sys, tarfile, urllib.request, zlib
 ROOT = pathlib.Path(__file__).resolve().parents[2]
 os.chdir(ROOT)
 DEPS = ROOT / 'build/devui-deps'
@@ -44,6 +44,14 @@ if not font_header.exists() or font_key not in font_header.read_text()[:120]:
 # HTML/CSS is compiled into the component so deployment/rollback stays one-file atomic.
 ui_header=out/'devui_assets.h'
 ui_header.write_text('\n'.join('static const char '+p.stem.replace('-','_')+'_asset[] = '+json.dumps(p.read_text())+';' for p in sorted((ROOT/'screen/devui/ui').glob('*'))))
+# Two crops of one RGB565 master (NASA PIA18033, see NOTICE). Unpack on the
+# host, not per frame, and include it in the same incremental asset key.
+earth = zlib.decompress((ROOT/'screen/devui/earth.rgb565.z').read_bytes())
+colors = struct.unpack('<225280H', earth)
+with ui_header.open('a') as assets:
+ assets.write('\nstatic const uint16_t earth_pixels[] = {\n')
+ for x in range(0,len(colors),320): assets.write(','.join(map(str,colors[x:x+320]))+',\n')
+ assets.write('};\n')
 incs=['-I'+str(out),'-I'+str(ft/'include'),'-I'+str(lh/'include'),'-I'+str(lh/'include/litehtml'),'-I'+str(lh/'src/gumbo/include'),'-I'+str(lh/'src/gumbo/include/gumbo'),'-Iscreen/devui/vendor']
 # Relative __FILE__ (assert messages): the same binary from any checkout directory.
 common=['-O2','-ffunction-sections','-fdata-sections','-ffile-prefix-map='+str(ROOT)+'/=']+incs

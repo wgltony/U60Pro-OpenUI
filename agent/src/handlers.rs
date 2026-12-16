@@ -387,6 +387,9 @@ pub fn dashboard(state: &AppState) -> (u16, Value) {
     result.insert("cpu".into(), json!(cpu_usage));
     result.insert("memory".into(), json!(meminfo));
     result.insert("speed".into(), json!(speed));
+    result.insert("active_traffic".into(), json!(state.speed.active()));
+    result.insert("sms_unread".into(), json!(crate::alerts::unread()));
+    result.insert("budget_gb".into(), json!(crate::orbit::current().budget_gb));
     result.insert("data_usage".into(), data_usage.value.unwrap_or(Value::Null));
     result.insert("signal".into(), signal.value.unwrap_or(Value::Null));
     result.insert("wan".into(), wan.value.unwrap_or(Value::Null));
@@ -417,6 +420,28 @@ pub fn read_radio(source: &Observed<Value>) -> Sample<Value> {
             ubus::call("zwrt_zte_mdm.api", "get_sim_info", Some("{}")),
         ) {
             o.insert("sim_absent".into(), json!(sim_absent(&sim)));
+            let state = sim["sim_states"]
+                .as_str()
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let status = if sim_absent(&sim) {
+                "absent"
+            } else if state.contains("puk") {
+                "puk"
+            } else if state.contains("pin") {
+                "pin"
+            } else if state == "sim ready" {
+                "ready"
+            } else {
+                "unknown"
+            };
+            o.insert("sim_status".into(), json!(status));
+        }
+        let auto = crate::apn_auto::view();
+        let status = crate::apn_auto::registration(&v, &auto["link"]);
+        if let Some(o) = v.as_object_mut() {
+            o.insert("service".into(), json!(status));
+            o.insert("apn_state".into(), auto["status"].clone());
         }
         Ok(v)
     })

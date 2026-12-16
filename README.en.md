@@ -12,7 +12,7 @@ This repository is a fork of [acloudpeng/U60Pro-OpenUI](https://github.com/aclou
 and continues [MU5250-OpenUI](https://github.com/dklasens/MU5250-OpenUI) and the work
 listed under [Acknowledgements](#acknowledgements).
 
-![Web dashboard: home, Wi-Fi relay, Clash and Tailscale setup, clients, DevUI settings](docs/images/readme/en/web-tour.gif)
+![New dashboard: home, monitoring, SMS, schedules, time and signal](docs/images/readme/en/web-tour.gif)
 
 | Service | Address |
 | --- | --- |
@@ -24,6 +24,20 @@ listed under [Acknowledgements](#acknowledgements).
 > Tested only on `MU5250_HW1.0` with `CN_ZTE_MU5250V1.0.0B31`. Installing enables ADB,
 > turns off firmware auto-update and changes the device's startup script. Read the
 > [safety notes](docs/SAFETY.md) first.
+
+## v1.3.0 · Aurora / Earth
+
+[Download](https://github.com/wgltony/U60Pro-OpenUI/releases/tag/v1.3.0) · [Features & boundaries](docs/FEATURES-1.3.md) · [☕ Buy me a coffee · PayPal](https://paypal.me/wgltony)
+
+- **Native redesign**: crisp Earth composition, glow cards, wake summary and swipe dashboards; midnight/reduced-motion/classic modes, custom wallpapers and a separate DevUI PIN.
+- **Quick QR access**: local Wi-Fi join codes on screen and web; management/SMS/APN links still require login. Codes hide automatically; passwords never go to a QR service.
+- **SMS & monitoring**: send/read/reply/delete SMS, optional Bark unread-count alerts, seven-day usage, signal history, client rankings, optional caps and daily schedules.
+- **Connection clarity**: source-isolated mobile/relay throughput, SIM-aware APN learning, real service state, signal placement A/B and explicitly confirmed diagnostics.
+- **Time & zones**: verified UTC, carrier/current-uplink IP zone detection, city/DST or fixed offsets; schedules retain their saved zone when traveling.
+
+No added DNS ad blocker. Personal Tailscale identities, Clash subscriptions, Wi-Fi secrets and router backups are excluded from source and release assets. Automatic IP-zone lookup and optional Bark contact external services; read the [privacy and feature limits](docs/FEATURES-1.3.md).
+
+![Aurora / Earth: wake, home, cellular and system dashboards, synthetic data](docs/images/readme/en/earth-overview.png)
 
 ## One-command install
 
@@ -71,15 +85,24 @@ the touchscreen preview build); none show a real device.
 | ![Clash setup guide](docs/images/readme/en/web-proxy-clash.png)<br>**Clash**: setup guide, subscriptions, nodes, per-device routing | ![Tailscale](docs/images/readme/en/web-proxy-tailscale.png)<br>**Tailscale**: sign in on the page, exit nodes, remote management |
 | ![WireGuard](docs/images/readme/en/web-proxy-wireguard.png)<br>**WireGuard**: import configurations, per-device routing, tunnel status | ![Clients](docs/images/readme/en/web-clients.png)<br>**Clients**: Wi-Fi, USB and Ethernet devices; block and unblock |
 | ![Signal](docs/images/readme/en/web-signal.png)<br>**Signal**: 5G / LTE carriers, cell details, band and cell locks | ![eSIM](docs/images/readme/en/web-esim.png)<br>**eSIM**: switch, download, rename and delete profiles |
-| ![DevUI settings](docs/images/readme/en/web-devui.png)<br>**DevUI**: open the touchscreen menu, ways to open it, brightness and idle | ![Tools](docs/images/readme/en/web-tools.png)<br>**System → Tools**: router log, signal and connection-event loggers |
+| ![DevUI settings](docs/images/readme/en/web-devui.png)<br>**DevUI**: time, zones, wallpapers, appearance and PIN | ![Monitor](docs/images/readme/en/web-monitor.png)<br>**Monitor**: signal history, usage, rankings and caps |
+| ![Wi-Fi QR](docs/images/readme/en/web-wifi-qr.png)<br>**Wi-Fi QR**: synthetic password, timed display | ![SMS](docs/images/readme/en/web-sms.png)<br>**SMS**: inbox, compose/reply and optional count alerts |
+| ![Schedules](docs/images/readme/en/web-schedules.png)<br>**Schedules**: zone-pinned Wi-Fi / mobile switches | ![Mobile home](docs/images/readme/en/web-mobile.png)<br>**Mobile**: responsive dashboard |
 
 ### Touchscreen (DevUI)
 
-<p align="center"><img src="docs/images/readme/en/screen-tour.gif" width="240" alt="Touchscreen menu tour"></p>
+<p align="center"><img src="docs/images/readme/en/screen-tour.gif" width="240" alt="Aurora / Earth touchscreen tour"></p>
 
 | | | | |
 | --- | --- | --- | --- |
-| ![Main menu](docs/images/readme/en/screen-menu.png)<br>Home: uplink, speed, proxy, devices online and the features | ![Wi-Fi relay](docs/images/readme/en/screen-relay.png)<br>Wi-Fi relay | ![Keyboard](docs/images/readme/en/screen-keyboard.png)<br>On-screen keyboard | ![Connected devices](docs/images/readme/en/screen-wifi-devices.png)<br>Connected devices, kick |
+| ![Home](docs/images/readme/en/earth-home.png)<br>Rates & usage | ![Cellular](docs/images/readme/en/earth-network.png)<br>Real service state | ![Controls](docs/images/readme/en/earth-control.png)<br>Quick tools | ![PIN](docs/images/readme/en/earth-lock.png)<br>DevUI-only PIN |
+| ![Week](docs/images/readme/en/earth-week.png)<br>Seven-day usage | ![Compare](docs/images/readme/en/earth-compare.png)<br>Placement A/B | ![Thermals](docs/images/readme/en/earth-thermal.png)<br>Temperature probes | ![SIM](docs/images/readme/en/earth-sim.png)<br>SIM & APN |
+
+**Retained classic menu and tool pages** (open via “All tools”):
+
+| | | | |
+| --- | --- | --- | --- |
+| ![Classic menu](docs/images/readme/en/screen-menu.png)<br>Home: uplink, speed, proxy, devices online and the features | ![Wi-Fi relay](docs/images/readme/en/screen-relay.png)<br>Wi-Fi relay | ![Keyboard](docs/images/readme/en/screen-keyboard.png)<br>On-screen keyboard | ![Connected devices](docs/images/readme/en/screen-wifi-devices.png)<br>Connected devices, kick |
 | ![Tailscale](docs/images/readme/en/screen-tailscale.png)<br>Tailscale exit nodes | ![Clash](docs/images/readme/en/screen-clash.png)<br>Clash mode and nodes | ![WireGuard](docs/images/readme/en/screen-wireguard.png)<br>WireGuard | ![eSIM](docs/images/readme/en/screen-esim.png)<br>eSIM switching |
 | ![Signal](docs/images/readme/en/screen-signal.png)<br>Signal, network mode and speed chart | ![Battery](docs/images/readme/en/screen-battery.png)<br>Battery and charge limit | ![Overview](docs/images/readme/en/screen-overview.png)<br>Overview and USB LAN | ![Power menu](docs/images/readme/en/screen-power-menu.png)<br>Power-button menu |
 
@@ -118,7 +141,7 @@ the touchscreen preview build); none show a real device.
 - **Development IMEI / NV transactions** (source install, explicit `--with-imei`):
   shared web-signal and DevUI-signal checks, preview, second confirmation, private
   backups, restoration and post-boot verification. **Not verified on a real modem;
-  absent from published v1.2.2 assets.** Not a generic NV editor; see [limits and workflow](docs/IMEI.md).
+  the IMEI/NV helper is excluded from standard v1.3.0 assets.** Not a generic NV editor; see [limits and workflow](docs/IMEI.md).
 - **eSIM**: manage the profiles on a removable eUICC card (9eSIM, 5ber, eSTK.me and
   similar), as EasyEUICC does on Android: switch, rename, delete, download from an
   activation code or a QR image and handle notifications on the web page; switch on the
@@ -172,8 +195,7 @@ The dashboard is in Simplified Chinese by default, with an English switch. See t
 
 Opening at startup and the four-press shortcut are off by default. The stock lock
 screen does not stop the four presses.
-**Stock UI** and **Back** (top left) are always on screen. Leaving DevUI does not affect
-the network.
+Swipe horizontally between Aurora / Earth dashboards. Controls offers Stock UI and All tools (the classic menu); classic tool pages keep back navigation. Leaving DevUI does not affect the network. The separate PIN protects DevUI only, not the stock UI or power menu.
 
 ## Device
 
@@ -297,6 +319,16 @@ sh screen/build.sh --preview      # touchscreen preview and self-tests; renders 
   [Touchscreen](docs/SCREEN.md), [Clash](docs/CLASH.md), [WireGuard](docs/WIREGUARD.md),
   [Wi-Fi relay](docs/WIFI-UPLINK.md), [eSIM](docs/ESIM.md), [Agent API](docs/AGENT.md),
   [Operations](docs/OPERATIONS.md)
+
+## ☕ Buy me a coffee
+
+If this project helps you, a small tip is welcome. **Entirely optional, any amount; no paid unlocks and no effect on using the project or reporting issues.**
+
+**[Buy me a coffee · PayPal](https://paypal.me/wgltony)** — click, or scan with your phone camera:
+
+<a href="https://paypal.me/wgltony"><img src="docs/images/paypal-tip.png" width="200" alt="Scan to visit the voluntary PayPal tip link"></a>
+
+The QR contains only that public URL, with no preset amount. PayPal handles payment; check the recipient before confirming. Availability depends on your region/account. The Sponsor entry uses GitHub’s official [FUNDING.yml custom-link mechanism](https://docs.github.com/en/repositories/managing-your-repositorys-settings-and-features/customizing-your-repository/displaying-a-sponsor-button-in-your-repository), not enrollment in GitHub Sponsors payouts.
 
 ## Acknowledgements
 

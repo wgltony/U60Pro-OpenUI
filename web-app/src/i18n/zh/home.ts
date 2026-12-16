@@ -61,4 +61,12 @@ export default {
     '通过 USB 连接的设备将断网；如果你正通过 USB 打开本页面，也会断开。ADB 不受影响。',
   'USB LAN turned on': '已开启 USB 网络共享',
   'USB LAN turned off': '已关闭 USB 网络共享',
+  'Waiting for speed samples': '正在等待速率样本',
+  'Cellular counters only': '仅蜂窝计数',
+  'Relay sign-in': '中继等待认证',
+  'Back on mobile': '已回退蜂窝',
+  'Mobile network': '蜂窝网络',
+  'Mobile since fallback': '回退后蜂窝用量',
+  'Mobile today': '今日蜂窝',
+  'This cycle': '本期',
 } satisfies Dict

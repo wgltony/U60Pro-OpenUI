@@ -355,9 +355,12 @@ impl SpeedHistory {
     }
 }
 
+mod traffic;
+pub use traffic::ActiveTraffic;
+
 pub struct SpeedTracker {
     latest: Arc<Mutex<SpeedSnapshot>>,
-    history: Arc<Mutex<SpeedHistory>>,
+    traffic: Arc<Mutex<traffic::Traffic>>,
 }
 
 impl SpeedTracker {
@@ -381,12 +384,12 @@ impl SpeedTracker {
             time: Instant::now(),
         });
 
-        let history = Arc::new(Mutex::new(SpeedHistory::default()));
+        let traffic = Arc::new(Mutex::new(traffic::Traffic::default()));
 
         // Background sampler thread
         let ring_c = Arc::clone(&ring);
         let latest_c = Arc::clone(&latest);
-        let history_c = Arc::clone(&history);
+        let traffic_c = Arc::clone(&traffic);
         std::thread::spawn(move || loop {
             std::thread::sleep(Duration::from_secs(1));
 
@@ -411,7 +414,7 @@ impl SpeedTracker {
                     elapsed_ms: 1000,
                 };
                 drop(latest);
-                history_c.safe_lock().push(w.rx_speed, w.tx_speed);
+                traffic_c.safe_lock().sample(Some(&w), None);
                 continue;
             }
 
@@ -430,6 +433,7 @@ impl SpeedTracker {
                 time: now,
             });
 
+            let mut estimate = None;
             // Compute rolling speed from oldest to newest
             if buf.len() >= 2 {
                 let oldest = &buf[0];
@@ -451,21 +455,21 @@ impl SpeedTracker {
                         elapsed_ms: (secs * 1000.0) as u64,
                     };
                     drop(latest);
-                    history_c.safe_lock().push(rx_speed, tx_speed);
+                    estimate = Some((rx_speed, tx_speed));
                 }
             }
+            traffic_c.safe_lock().sample(None, estimate);
         });
 
-        Self { latest, history }
+        Self { latest, traffic }
     }
 
     pub fn sample(&self) -> SpeedSnapshot {
         self.latest.safe_lock().clone()
     }
 
-    /// Down and up kbit/s for the last `HISTORY_LEN` steps, oldest first.
-    pub fn history(&self) -> Vec<(u32, u32)> {
-        self.history.safe_lock().points.iter().copied().collect()
+    pub fn active(&self) -> ActiveTraffic {
+        self.traffic.safe_lock().view(Instant::now())
     }
 }
 
@@ -506,6 +510,8 @@ fn read_sysfs_u64(path: &str) -> Option<u64> {
 /// it also sees IPA-hardware-offloaded forwarded (hotspot) traffic — the WAN↔WLAN path
 /// that bypasses the host CPU entirely and therefore never increments the netdev stats.
 struct WwanLive {
+    today: Option<u64>,
+    cycle: Option<u64>,
     rx_bytes: u64,
     tx_bytes: u64,
     rx_speed: f64,
@@ -522,7 +528,15 @@ fn parse_wwan_live(v: &serde_json::Value) -> Option<WwanLive> {
             _ => None,
         }
     };
+    // These fields already come with each speed sample. Missing is not zero.
+    let bytes = |key: &str| {
+        v[key]
+            .as_u64()
+            .or_else(|| v[key].as_str()?.parse::<u64>().ok())
+    };
     Some(WwanLive {
+        today: bytes("day_rx_bytes").and_then(|rx| rx.checked_add(bytes("day_tx_bytes")?)),
+        cycle: bytes("month_rx_bytes").and_then(|rx| rx.checked_add(bytes("month_tx_bytes")?)),
         rx_bytes: num("real_rx_bytes")?.max(0.0) as u64,
         tx_bytes: num("real_tx_bytes")?.max(0.0) as u64,
         rx_speed: num("real_rx_speed").unwrap_or(0.0).max(0.0),

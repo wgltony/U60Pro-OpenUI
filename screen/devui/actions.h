@@ -147,14 +147,17 @@ static void dialog_tap(const char *a) {
 }
 #include "imei_actions.h"
 static void tap(int x,int y) {
+  if(!ob_gate()&&orbit_glance&&!dialog)return;
   char action[96];
   snprintf(action,sizeof(action),"%s",html_view_click((float)x,(float)y));
   if(strncmp(action,"act:",4))return;
   const char *a=action+4;
-  if(!strcmp(a,"none"))return;
+  if(ob_gate()){ob_pin_tap(a);return;}
+  if(!strncmp(a,"pin-",4)||!strcmp(a,"none"))return;
   need_draw=1;
   if(dialog){dialog_tap(a);return;}
   if(!strcmp(a,"stock")) { imei_clear();relay_editor_clear();quitting=1;return; }
+  if(page==MENU&&!strncmp(a,"ob-",3)){orbit_action(a);return;}
   if(imei_tap(a))return;
   if(!strcmp(a,"imei")&&page==SIGNAL_PAGE){go(IMEI_PAGE);return;}
   if(relay_tap(a))return;

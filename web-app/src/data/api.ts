@@ -17,6 +17,7 @@ import type {
   WireGuardStatus,
   ScreenStatus,
   DevUISettings,
+  EarthSettings,
   WireGuardUpdate,
   ClashConnections,
   ClashCore,
@@ -103,10 +104,17 @@ const LTE_BANDS: Record<number, { fdl_low: number; noffs_dl: number }> = {
   71: { fdl_low: 617, noffs_dl: 68586 },
 }
 
-function earfcnToFreq(earfcn: number, bandNum: number): number | undefined {
+// Some B31 LTE reports truncate extended DL channels to 16 bits. Recover
+// the missing high bit only if the result belongs to the reported band.
+// Keep the original channel for matching lteca and all cell-lock requests.
+function lteFrequency(earfcn: number, bandNum: number) {
   const band = LTE_BANDS[bandNum]
-  if (!band) return undefined
-  return band.fdl_low + 0.1 * (earfcn - band.noffs_dl)
+  if (!band || !Number.isInteger(earfcn) || earfcn <= 0) return {}
+  const last = bandNum === 66 ? 67335 : bandNum === 71 ? 68935 : 65535
+  const truncated = band.noffs_dl >= 65536 && earfcn < 65536
+  const channel = truncated ? earfcn + 65536 : earfcn
+  if (channel < band.noffs_dl || channel > last) return {}
+  return { freq: band.fdl_low + 0.1 * (channel - band.noffs_dl), freqInferred: truncated }
 }
 
 function nrarfcnToFreq(arfcn: number): number | undefined {
@@ -200,7 +208,11 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
 
   // Build LTE PCC — skip ghost carriers (e.g. in 5G SA mode)
   const lteCarriers: CarrierComponent[] = []
-  const lteRsrp = parseNum(d.lte_rsrp)
+  const validRsrp = (raw: unknown) => {
+    const n = parseNum(raw)
+    return n != null && n >= -160 && n <= -20 ? n : undefined
+  }
+  const lteRsrp = validRsrp(d.lte_rsrp)
   const lteHasValidData =
     pccBandStr && pccBandStr !== '0' && pccBandStr !== 'B' && pccBandStr !== 'B0' && pccEarfcn != null && pccEarfcn > 0
 
@@ -211,10 +223,10 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
       pci: pccPci ?? 0,
       earfcn: pccEarfcn,
       bandwidth: pccBw ? `${pccBw} MHz` : '—',
-      freq: pccBandNum ? earfcnToFreq(pccEarfcn, pccBandNum) : undefined,
+      ...lteFrequency(pccEarfcn, pccBandNum),
       rsrp: lteRsrp,
       rsrq: parseNum(d.lte_rsrq),
-      sinr: snr ? parseFloat(snr) : undefined,
+      sinr: parseNum(snr),
       rssi: parseNum(d.lte_rssi),
       ul_configured: true,
       active: true,
@@ -235,7 +247,7 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
         pci: parseInt(e.pci) || 0,
         earfcn: parseInt(e.earfcn) || 0,
         bandwidth: `${e.bw} MHz`,
-        freq: bandNum ? earfcnToFreq(parseInt(e.earfcn) || 0, bandNum) : undefined,
+        ...lteFrequency(parseInt(e.earfcn) || 0, bandNum),
         rsrp: sig?.rsrp === 0 ? undefined : sig?.rsrp,
         rsrq: sig?.rsrq === 0 ? undefined : sig?.rsrq,
         sinr: sig?.sinr,
@@ -248,7 +260,7 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
 
   // Build NR primary — skip ghost carriers (no valid band or ARFCN, e.g. 4G-only)
   const nrCarriers: CarrierComponent[] = []
-  const nrRsrp = parseNum(d.nr5g_rsrp)
+  const nrRsrp = validRsrp(d.nr5g_rsrp)
   const nrBand = (d.nr5g_action_band as string) ?? ''
   const nrArfcn = (d.nr5g_action_channel as number) ?? 0
   const nrHasValidData = nrBand && nrBand !== '0' && nrBand !== 'n' && nrBand !== 'n0' && nrArfcn > 0
@@ -327,12 +339,15 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
     if (bands.length > 0) nr_band_lock = bands
   }
 
-  const netType = d.network_type as string | undefined
+  const raw = typeof d.network_type === 'string' ? d.network_type : ''
+  const netType = /^(LTE-NSA|NSA|ENDC)$/i.test(raw) && nrRsrp == null && lteRsrp != null ? 'LTE' : raw
   const is4g = netType === '4G' || netType === 'LTE' || netType === 'NSA' || netType === 'ENDC'
   const rawCellId = is4g && d.cell_id ? d.cell_id : d.nr5g_cell_id || d.cell_id
 
   const info: SignalInfo = {
-    type: netType,
+    service: typeof d.service === 'string' ? d.service : undefined,
+    apn_state: typeof d.apn_state === 'string' ? d.apn_state : undefined,
+    type: netType || undefined,
     carrier: (d.network_provider_fullname || d.network_provider) as string | undefined,
     signal_bars: d.signalbar ? parseInt(d.signalbar as string) : undefined,
     cell_id: formatCellId(rawCellId as number | string | undefined),
@@ -343,12 +358,13 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
     nr_band_lock,
     raw_lte_band_lock: String(d.lte_band_lock ?? ''),
     raw_nr_band_lock: `SA=${String(d.nr5g_sa_band_lock ?? '')} NSA=${String(d.nr5g_nsa_band_lock ?? '')}`,
-    rsrp: parseNum(d.lte_rsrp) ?? parseNum(d.nr5g_rsrp),
+    rsrp: lteRsrp ?? nrRsrp,
     band: pccBandStr,
   }
   // Without a SIM the modem still camps on a cell for emergency calls; that level is not
   // a usable signal, so none is shown.
-  if (d.sim_absent !== true) return info
+  const absent = d.sim_absent === true || info.service === 'absent'
+  if (!absent && !['pin', 'puk', 'limited', 'search'].includes(info.service ?? '')) return info
   return {
     ...info,
     type: undefined,
@@ -359,7 +375,7 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
     nr_carriers: [],
     rsrp: undefined,
     band: undefined,
-    no_sim: true,
+    no_sim: absent,
   }
 }
 
@@ -645,6 +661,9 @@ function mapHome(d: Record<string, unknown>): HomeData {
     signal: isObj(d.signal) && Object.keys(d.signal).length > 0 ? mapSignal(d.signal) : null,
     battery: isObj(d.battery) && Object.keys(d.battery).length > 0 ? mapBattery(d.battery) : null,
     speed: isObj(d.speed) ? mapSpeed(d.speed) : null,
+    active_traffic: isObj(d.active_traffic) ? d.active_traffic as unknown as HomeData['active_traffic'] : undefined,
+    sms_unread: typeof d.sms_unread === 'number' ? d.sms_unread : undefined,
+    budget_gb: typeof d.budget_gb === 'number' ? d.budget_gb : 0,
     device: isObj(d.device) ? mapDevice(d.device) : null,
     wan: isObj(d.wan) && Object.keys(d.wan).length > 0 ? mapWan(d.wan) : null,
     wan6: isObj(d.wan6) && Object.keys(d.wan6).length > 0 ? mapWan6(d.wan6) : null,
@@ -664,6 +683,8 @@ export const api = {
   adminServiceSet: (body: AdminServiceUpdate) => req('PUT', '/api/admin/services', body).then(parseAdminServices),
   firmwareLock: () => get('/api/firmware/lock').then(d => d as unknown as FirmwareLock),
   firmwareLockSet: (body: { revision: number; enabled: boolean }) => put('/api/firmware/lock', body).then(d => d as unknown as FirmwareLock),
+  earth: () => get('/api/screen/earth').then(d => d as unknown as EarthSettings),
+  saveEarth: (body: EarthSettings) => req('PUT', '/api/screen/earth', body).then(d => d as unknown as EarthSettings),
   screenSettings: () => get('/api/screen/settings').then(d => d as unknown as DevUISettings),
   screenSettingsSet: (body: Omit<DevUISettings, 'revision'> & { expected_revision: number }) => req('PUT', '/api/screen/settings', body).then(d => d as unknown as DevUISettings),
   screenLanguageSet: (language: 'zh' | 'en') => req('PUT', '/api/screen/language', { language }).then(d => d as unknown as DevUISettings),
@@ -755,6 +776,7 @@ export const api = {
 
   // APN
   apnModeGet: () => get('/api/router/apn/mode'),
+  autoSimSet: (enabled: boolean) => put('/api/router/apn/auto', { enabled }),
   apnModeSet: (body: Record<string, unknown>) => put('/api/router/apn/mode', body),
   apnProfiles: () => get('/api/router/apn/profiles'),
   apnAdd: (body: Record<string, unknown>) => post('/api/router/apn/profiles', body),

@@ -26,7 +26,7 @@ static void render_relay_keyboard(void) {
   linkbox(164,396,148,52,"rkdone",L("Done","完成"),1,PRIMARY);
 }
 /* Cache only public, fixed-font ASCII metrics once; no per-key FreeType measuring
- * and no credential-derived cache. Bounds include the native bold pass's +1 pixel. */
+ * and no credential-derived cache. Bounds are the bold glyphs' ink, as drawn. */
 static struct {int advance,left,right;} relay_keyboard_glyph[95];
 static int relay_keyboard_glyph_ready;
 static void relay_keyboard_glyph_init(void) {
@@ -34,8 +34,8 @@ static void relay_keyboard_glyph_init(void) {
   for(int c=32;c<=126;c++) {
     char glyph[2]={(char)c,0};int x0,y0,x1,y1;
     relay_keyboard_glyph[c-32].advance=html_view_text_width_px(glyph,16);
-    html_view_text_bounds_px(glyph,16,&x0,&y0,&x1,&y1);
-    relay_keyboard_glyph[c-32].left=x0;relay_keyboard_glyph[c-32].right=x1+1;
+    html_view_text_bounds_px(glyph,16,700,&x0,&y0,&x1,&y1);
+    relay_keyboard_glyph[c-32].left=x0;relay_keyboard_glyph[c-32].right=x1;
   }
   relay_keyboard_glyph_ready=1;
 }

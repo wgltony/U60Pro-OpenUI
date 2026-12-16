@@ -428,14 +428,10 @@ fn refresh_system(state: &AppState) {
         cpu.overall,
         charging
     );
-    // The chart is a copy of the sampler's ring: no extra reads, sent only when the
-    // Signal page can be opened.
-    let g_line = if signal_wanted() {
-        ipc::speed_record(system::HISTORY_STEP, &state.speed.history())
-    } else {
-        String::new()
-    };
-    PARTS.lock().unwrap().system = o_line + &g_line;
+    let traffic = state.speed.active();
+    let g_line = ipc::speed_record(system::HISTORY_STEP, &traffic.history);
+    let live = ipc::traffic_record(&traffic, crate::clock_sync::utc().unwrap_or(0));
+    PARTS.lock().unwrap().system = o_line + &g_line + &live;
     if !toolbox_wanted() {
         let mut parts = PARTS.lock().unwrap();
         parts.toolbox.clear();
@@ -453,10 +449,6 @@ fn toolbox_wanted() -> bool {
         .iter()
         .chain(std::iter::once(&s.home_page))
         .any(|p| TOOLBOX_PAGES.contains(&p.as_str()))
-}
-fn signal_wanted() -> bool {
-    let s = crate::screen_settings::current();
-    s.home_page == "signal" || s.menu_items.iter().any(|p| p == "signal")
 }
 /// How often the `H` record is read: it costs a dozen firmware and system calls, so it
 /// follows the panel's two-second status only every ten seconds (and right after an
@@ -487,9 +479,39 @@ fn reading(sig: &Value, key: &str) -> Option<String> {
 /// LTE it leaves the NR fields at 0 rather than empty (right after boot, `nr5g_rsrp: 0`
 /// next to `lte_rsrp: -77`), so a zero NR reading does not count as set.
 fn nr_or_lte(sig: &Value, nr: &str, lte: &str) -> Option<String> {
-    reading(sig, nr)
-        .filter(|s| s.trim().parse::<f64>() != Ok(0.0))
-        .or_else(|| reading(sig, lte))
+    // Select one live RAT for the whole card. Zero is a valid SINR / PCI;
+    // mixing the LTE anchor into an NR cell produces misleading diagnostics.
+    if live_nr(sig) {
+        reading(sig, nr)
+    } else {
+        reading(sig, lte)
+    }
+}
+fn live_nr(sig: &Value) -> bool {
+    reading(sig, "nr5g_rsrp")
+        .and_then(|v| v.parse::<f64>().ok())
+        .is_some_and(|v| (-160.0..=-20.0).contains(&v))
+}
+/// Width of the serving carrier, not the sum of configured secondary cells.
+/// B31 reports LTE bandwidth in lteca rows keyed by both PCI and channel.
+fn primary_width(sig: &Value, nr: bool, channel: u32) -> Option<u16> {
+    let raw = if nr {
+        reading(sig, "nr5g_bandwidth")?
+    } else {
+        let pci = reading(sig, "lte_pci")?.parse::<u16>().ok()?;
+        let rows = sig["lteca"].as_str()?;
+        rows.split(';').find_map(|row| {
+            let mut fields = row.split(',');
+            if fields.next()?.trim().parse::<u16>().ok()? != pci
+                || fields.nth(2)?.trim().parse::<u32>().ok()? != channel
+            {
+                return None;
+            }
+            Some(fields.next()?.trim().to_owned())
+        })?
+    };
+    let mhz = raw.trim().parse::<u16>().ok()?;
+    (channel > 0 && (1..=400).contains(&mhz)).then_some(mhz)
 }
 fn uci_u64(map: &std::collections::HashMap<String, String>, key: &str) -> u64 {
     map.get(key)
@@ -498,7 +520,7 @@ fn uci_u64(map: &std::collections::HashMap<String, String>, key: &str) -> u64 {
 }
 fn refresh_toolbox(state: &AppState, force: bool) {
     TOOLBOX_AT.store(mono(), Ordering::Relaxed);
-    let speed = state.speed.sample();
+    let speed = state.speed.active();
     let memory = system::read_meminfo();
     let cpu = state.cpu.sample();
     let radio_sample = crate::handlers::read_radio(&state.radio);
@@ -507,16 +529,24 @@ fn refresh_toolbox(state: &AppState, force: bool) {
     // keeps and the USB mode from sysfs, so no Wi-Fi report, iw or USB status calls.
     let wireless = crate::ubus::uci_show("wireless");
     let radio_on = |radio: &str| {
+        let iface = if radio == "wifi0" { "wlan0" } else { "wlan2" };
+        if !std::path::Path::new("/sys/class/net").join(iface).exists() {
+            return false;
+        }
         wireless
             .get(&format!("{radio}.disabled"))
             .map(String::as_str)
             != Some("1")
     };
-    let ssid = ["main_5g.ssid", "main_2g.ssid"]
-        .iter()
-        .filter_map(|k| wireless.get(*k))
-        .find(|s| !s.is_empty())
-        .map_or("-", String::as_str);
+    let ssid = if radio_on("wifi1") {
+        ["main_5g.ssid", "main_2g.ssid"]
+    } else {
+        ["main_2g.ssid", "main_5g.ssid"]
+    }
+    .iter()
+    .filter_map(|k| wireless.get(*k))
+    .find(|s| !s.is_empty())
+    .map_or("-", String::as_str);
     let wifi_clients = CLIENTS
         .lock()
         .unwrap()
@@ -540,30 +570,44 @@ fn refresh_toolbox(state: &AppState, force: bool) {
     let either = |nr: &str, lte: &str| nr_or_lte(sig, nr, lte);
     // No figures without a SIM: the modem's emergency-camping level is not a signal.
     let no_sim = sig["sim_absent"] == true;
+    let service = sig["service"].as_str().unwrap_or("unknown");
+    let unavailable = radio_sample.freshness.stale
+        || no_sim
+        || matches!(service, "pin" | "puk" | "limited" | "search" | "absent");
     let num = |nr: &str, lte: &str| {
-        (!no_sim).then(|| {
-            either(nr, lte)
-                .and_then(|s| s.trim().parse::<f64>().ok())
-                .map_or(0, |n| n.round() as i64)
-        })
+        (!unavailable)
+            .then(|| {
+                either(nr, lte)
+                    .and_then(|s| s.trim().parse::<f64>().ok())
+                    .map(|n| n.round() as i64)
+            })
+            .flatten()
     };
     let word = |s: Option<String>| s.unwrap_or_else(|| "-".into());
+    let nr_live = live_nr(sig);
+    let radio = match text("network_type").as_deref() {
+        _ if unavailable => "-".to_string(),
+        Some("LTE-NSA" | "ENDC" | "NSA") if !nr_live => "LTE".to_string(),
+        Some("LTE-NSA" | "ENDC" | "NSA") => "5G-NSA".to_string(),
+        Some("SA" | "5G_SA" | "NR5G-SA") => "5G-SA".to_string(),
+        _ => word(text("network_type")),
+    };
     let limit = chg_d["charge_limit"].as_u64().unwrap_or(100);
     let usb_lan = crate::usb::usb_lan_view();
     let hysteresis = chg_d["hysteresis"].as_u64().unwrap_or(5);
-    let h_line = ipc::toolbox_record(&json!({
+    let mut h_line = ipc::toolbox_record(&json!({
         "rssi": num("nr5g_rssi", "lte_rssi"),
         "rsrp": num("nr5g_rsrp", "lte_rsrp"),
         "rsrq": num("nr5g_rsrq", "lte_rsrq"),
         "sinr": num("nr5g_snr", "lte_snr"),
-        "radio": word(text("network_type")),
-        "band": word(either("nr5g_action_band", "wan_active_band")),
+        "radio": radio,
+        "band": if unavailable { "-".into() } else { word(either("nr5g_action_band", "wan_active_band")) },
         "net_select": word(text("net_select")),
         "lte_bands": word(text("wan_active_band")),
         "nr_bands": word(text("nr5g_action_band")),
         "pci": word(either("nr5g_pci", "lte_pci")),
-        "kbps_down": (speed.rx_speed * 8.0 / 1000.0).round() as u64,
-        "kbps_up": (speed.tx_speed * 8.0 / 1000.0).round() as u64,
+        "kbps_down": speed.down_kbps.unwrap_or_default(),
+        "kbps_up": speed.up_kbps.unwrap_or_default(),
         "cpu_pct": cpu.overall.round() as u64,
         "mem_pct": memory.as_ref().map_or(0, |m| m.usage_pct.round() as u64),
         "temp_mc": (bat_d["temperature_c"].as_f64().unwrap_or(0.0) * 1000.0).round() as i64,
@@ -594,9 +638,28 @@ fn refresh_toolbox(state: &AppState, force: bool) {
         // The serving network's name for the DevUI top bar (`T-Mobile`); `-` without one.
         "carrier": text("network_provider")
             .or_else(|| text("network_provider_fullname"))
-            .filter(|_| !no_sim),
+            .filter(|_| !unavailable),
         "sim": sig["sim_absent"].as_bool().map(|absent| !absent),
     }));
+    if !radio_sample.freshness.stale && radio_sample.value.is_some() {
+        h_line.pop();
+        let channel = if nr_live {
+            text("nr5g_action_channel")
+        } else {
+            text("wan_active_channel")
+        }
+        .and_then(|s| s.parse::<u32>().ok())
+        .filter(|&ch| ch > 0 && !unavailable)
+        .unwrap_or(0);
+        h_line.push_str(&format!(
+            "\t{}\t{}\t{}\t{}\t{}\n",
+            mono(),
+            service,
+            sig["apn_state"].as_str().unwrap_or("unknown"),
+            channel,
+            primary_width(sig, nr_live, channel).unwrap_or(0)
+        ));
+    }
     let wifi = {
         let clients = CLIENTS.lock().unwrap();
         ipc::wifi_records(
@@ -1071,6 +1134,24 @@ fn power(action: Power) -> String {
 }
 fn request(line: &str) -> String {
     INTEREST.store(mono(), Ordering::Relaxed);
+    if let Some(pin) = line
+        .strip_prefix("unlock ")
+        .and_then(|s| s.strip_suffix('\n'))
+    {
+        return crate::orbit::lock::unlock(pin);
+    }
+    if let Some(arg) = line
+        .strip_prefix("appearance ")
+        .and_then(|s| s.strip_suffix('\n'))
+    {
+        return crate::orbit::panel_change(arg);
+    }
+    if let Some(kind) = line
+        .strip_prefix("share ")
+        .and_then(|s| s.strip_suffix('\n'))
+    {
+        return crate::share::reply(kind);
+    }
     match ipc::parse(line) {
         Ok(Request::Status) => status(),
         Ok(Request::Groups { offset }) => {
@@ -1166,6 +1247,23 @@ pub fn start(state: Arc<AppState>) {
 #[cfg(test)]
 mod signal_tests {
     use super::*;
+
+    #[test]
+    fn width_requires_matching_primary_carrier() {
+        let sig = json!({"lte_pci":88, "lteca":"88,66,0,1420,15;89,66,0,1250,5;88,66,0,1250,20;", "nr5g_bandwidth":"100"});
+        assert_eq!(primary_width(&sig, false, 1250), Some(20));
+        assert_eq!(primary_width(&sig, false, 999), None);
+        assert_eq!(primary_width(&sig, true, 518598), Some(100));
+        assert_eq!(primary_width(&sig, true, 0), None);
+        assert_eq!(
+            primary_width(
+                &json!({"lte_pci":0,"lteca":"0,66,0,1250,999;"}),
+                false,
+                1250
+            ),
+            None
+        );
+    }
 
     #[test]
     fn zero_nr_fields_fall_back_to_lte() {
