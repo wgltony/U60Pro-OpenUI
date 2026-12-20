@@ -13,6 +13,8 @@ use crate::{storage, ubus};
 const STORAGE_PATH: &str = "/data/local/tmp/charge_limit.json";
 const POLL_ACTIVE_SECS: u64 = 60;
 const POLL_IDLE_SECS: u64 = 300;
+const THERMAL_STOP_C: i16 = 43;
+const THERMAL_RESUME_C: i16 = 38;
 fn default_hysteresis() -> u8 {
     5
 }
@@ -23,6 +25,8 @@ struct Persisted {
     limit: u8,
     #[serde(default = "default_hysteresis")]
     hysteresis: u8,
+    #[serde(default)]
+    thermal_protect: bool,
 }
 
 #[derive(Default, Deserialize)]
@@ -32,11 +36,15 @@ pub struct ChargeUpdate {
     pub charge_limit_enabled: Option<bool>,
     pub charge_limit: Option<u8>,
     pub hysteresis: Option<u8>,
+    pub thermal_protect: Option<bool>,
+    pub top_up: Option<bool>,
 }
 
 struct LimitState {
     policy: Persisted,
     manual_override: bool,
+    top_up: bool,
+    thermal_throttled: bool,
     last_error: Option<String>,
 }
 
@@ -45,6 +53,7 @@ struct Snapshot {
     stopped: bool,
     capacity: u8,
     discharging: bool,
+    temp_c: Option<i16>,
 }
 
 trait Charger: Send + Sync {
@@ -84,12 +93,18 @@ impl Charger for Hardware {
             .and_then(|s| s.trim().parse::<u8>().ok())
             .filter(|v| *v <= 100)
             .ok_or("battery capacity sensor is unavailable")?;
+        let temp_c = fs::read_to_string("/sys/class/power_supply/battery/temp")
+            .ok()
+            .and_then(|s| s.trim().parse::<i32>().ok())
+            .filter(|v| (-400..=1200).contains(v))
+            .map(|v| (v / 10) as i16);
         Ok(Snapshot {
             stopped: stopped_state()?,
             capacity,
             discharging: fs::read_to_string("/sys/class/power_supply/battery/status")
                 .map(|s| s.trim() == "Discharging")
                 .unwrap_or(false),
+            temp_c,
         })
     }
     fn set_stopped(&self, stopped: bool) -> Result<(), String> {
@@ -122,20 +137,44 @@ pub struct ChargeLimitEnforcer {
     hardware: Box<dyn Charger>,
 }
 
-fn desired(policy: &Persisted, snapshot: Snapshot) -> bool {
+fn desired(
+    policy: &Persisted,
+    snapshot: Snapshot,
+    top_up: bool,
+    was_thermal_throttled: bool,
+) -> (bool, bool, bool) {
+    // Thermal protection overrides both normal limit and one-time top-up.
+    let thermal_throttled = if policy.thermal_protect {
+        match snapshot.temp_c {
+            Some(t) if t >= THERMAL_STOP_C => true,
+            Some(t) if t <= THERMAL_RESUME_C => false,
+            _ => was_thermal_throttled,
+        }
+    } else {
+        false
+    };
+    let clear_top_up = top_up && (snapshot.capacity >= 100 || snapshot.discharging);
+    let active_top_up = top_up && !clear_top_up;
+    if thermal_throttled {
+        return (true, true, clear_top_up);
+    }
+    if active_top_up {
+        return (false, false, false);
+    }
     if !policy.enabled {
-        return false;
+        return (false, false, clear_top_up);
     }
     if snapshot.discharging && !snapshot.stopped {
-        return false;
+        return (false, false, clear_top_up);
     }
-    if snapshot.capacity >= policy.limit {
+    let stopped = if snapshot.capacity >= policy.limit {
         true
     } else if snapshot.capacity <= policy.limit.saturating_sub(policy.hysteresis) {
         false
     } else {
         snapshot.stopped
-    }
+    };
+    (stopped, false, clear_top_up)
 }
 
 impl ChargeLimitEnforcer {
@@ -151,6 +190,7 @@ impl ChargeLimitEnforcer {
                         enabled: false,
                         limit: 100,
                         hysteresis: 5,
+                        thermal_protect: false,
                     },
                     Some("invalid saved charge policy; enforcement disabled".into()),
                 ),
@@ -160,6 +200,7 @@ impl ChargeLimitEnforcer {
                     enabled: false,
                     limit: 100,
                     hysteresis: 5,
+                    thermal_protect: false,
                 },
                 (e.kind() != std::io::ErrorKind::NotFound)
                     .then(|| format!("reading charge policy: {e}")),
@@ -169,6 +210,8 @@ impl ChargeLimitEnforcer {
             inner: Mutex::new(LimitState {
                 policy,
                 manual_override: false,
+                top_up: false,
+                thermal_throttled: false,
                 last_error,
             }),
             hardware: Box::new(Hardware),
@@ -185,7 +228,9 @@ impl ChargeLimitEnforcer {
                 enforcer.reconcile(unplugged);
                 let interval = {
                     let state = enforcer.inner.safe_lock();
-                    if state.policy.enabled && !state.manual_override {
+                    if (state.policy.enabled || state.policy.thermal_protect || state.top_up)
+                        && !state.manual_override
+                    {
                         POLL_ACTIVE_SECS
                     } else {
                         POLL_IDLE_SECS
@@ -210,14 +255,27 @@ impl ChargeLimitEnforcer {
 
     fn reconcile(&self, unplugged: bool) {
         let mut state = self.inner.safe_lock();
-        if !unplugged && (!state.policy.enabled || state.manual_override) {
+        if !unplugged
+            && ((!state.policy.enabled && !state.policy.thermal_protect && !state.top_up)
+                || state.manual_override)
+        {
             return;
         }
         let result = (|| {
             let snapshot = self.hardware.snapshot()?;
-            let stopped = !unplugged && desired(&state.policy, snapshot);
+            let (want_stop, thermal_throttled, clear_top_up) = desired(
+                &state.policy,
+                snapshot,
+                if unplugged { false } else { state.top_up },
+                state.thermal_throttled,
+            );
+            let stopped = !unplugged && want_stop;
             if stopped != snapshot.stopped {
                 self.hardware.set_stopped(stopped)?;
+            }
+            state.thermal_throttled = !unplugged && thermal_throttled;
+            if unplugged || clear_top_up {
+                state.top_up = false;
             }
             if unplugged {
                 state.manual_override = false;
@@ -239,6 +297,16 @@ impl ChargeLimitEnforcer {
             state.manual_override,
         )
     }
+
+    pub fn get_extra(&self) -> (bool, bool, bool) {
+        let state = self.inner.safe_lock();
+        (
+            state.policy.thermal_protect,
+            state.thermal_throttled,
+            state.top_up,
+        )
+    }
+
     pub fn last_error(&self) -> Option<String> {
         self.inner.safe_lock().last_error.clone()
     }
@@ -247,23 +315,32 @@ impl ChargeLimitEnforcer {
         let mut state = self.inner.safe_lock();
         let policy_changed = update.charge_limit_enabled.is_some()
             || update.charge_limit.is_some()
-            || update.hysteresis.is_some();
-        if !policy_changed && update.charging_stopped.is_none() {
+            || update.hysteresis.is_some()
+            || update.thermal_protect.is_some();
+        if !policy_changed && update.charging_stopped.is_none() && update.top_up.is_none() {
             return Err("at least one charge control field is required".into());
         }
         let policy = Persisted {
             enabled: update.charge_limit_enabled.unwrap_or(state.policy.enabled),
             limit: update.charge_limit.unwrap_or(state.policy.limit),
             hysteresis: update.hysteresis.unwrap_or(state.policy.hysteresis),
+            thermal_protect: update
+                .thermal_protect
+                .unwrap_or(state.policy.thermal_protect),
         };
         if !(50..=100).contains(&policy.limit) || !(1..=20).contains(&policy.hysteresis) {
             return Err("limit must be 50-100 and hysteresis must be 1-20".into());
         }
+        let next_top_up = match update.top_up {
+            Some(v) => v,
+            None if update.charging_stopped.is_some() => false,
+            None => state.top_up,
+        };
         let result = (|| {
             let before = self.hardware.snapshot()?;
-            let stopped = update
-                .charging_stopped
-                .unwrap_or_else(|| desired(&policy, before));
+            let (calc_stop, thermal_throttled, clear_top_up) =
+                desired(&policy, before, next_top_up, state.thermal_throttled);
+            let stopped = update.charging_stopped.unwrap_or(calc_stop);
             // Always verify an explicit manual command, even if the read already
             // matches. Failed mutations never report a successful configuration.
             if let Err(error) = self.hardware.set_stopped(stopped) {
@@ -280,11 +357,16 @@ impl ChargeLimitEnforcer {
                 }
             }
             state.policy = policy;
-            state.manual_override = update.charging_stopped.unwrap_or(if policy_changed {
-                false
-            } else {
-                state.manual_override
-            });
+            state.thermal_throttled = thermal_throttled;
+            state.top_up = next_top_up && !clear_top_up;
+            state.manual_override =
+                update
+                    .charging_stopped
+                    .unwrap_or(if policy_changed || update.top_up.is_some() {
+                        false
+                    } else {
+                        state.manual_override
+                    });
             Ok(())
         })();
         state.last_error = result.as_ref().err().cloned();
@@ -326,6 +408,7 @@ mod tests {
             capacity: 90,
             stopped: false,
             discharging: false,
+            temp_c: Some(32),
         }));
         let hardware = Fake {
             snapshot: snapshot.clone(),
@@ -340,8 +423,11 @@ mod tests {
                         enabled: true,
                         limit: 80,
                         hysteresis: 5,
+                        thermal_protect: false,
                     },
                     manual_override: false,
+                    top_up: false,
+                    thermal_throttled: false,
                     last_error: None,
                 }),
                 hardware: Box::new(hardware),
@@ -410,5 +496,36 @@ mod tests {
     fn invalid_or_overflowing_updates_are_rejected() {
         assert!(serde_json::from_str::<ChargeUpdate>(r#"{"charge_limit":336}"#).is_err());
         assert!(serde_json::from_str::<ChargeUpdate>(r#"{"charging_stopped":"true"}"#).is_err());
+    }
+    #[test]
+    fn thermal_protection_and_one_time_top_up() {
+        let (enforcer, snapshot) = fixture(false, false);
+        // Enable top-up: charges past 80% limit until 100% or unplug.
+        enforcer
+            .update(ChargeUpdate {
+                top_up: Some(true),
+                thermal_protect: Some(true),
+                ..Default::default()
+            })
+            .unwrap();
+        assert!(!snapshot.lock().unwrap().stopped);
+        assert!(enforcer.get_extra().2);
+        // Overheat >= 43C overrides top-up and stops charging.
+        snapshot.lock().unwrap().temp_c = Some(44);
+        enforcer.reconcile(false);
+        assert!(snapshot.lock().unwrap().stopped);
+        assert!(enforcer.get_extra().1);
+        // Stays stopped at 40C hysteresis, resumes at 38C.
+        snapshot.lock().unwrap().temp_c = Some(40);
+        enforcer.reconcile(false);
+        assert!(snapshot.lock().unwrap().stopped);
+        snapshot.lock().unwrap().temp_c = Some(38);
+        enforcer.reconcile(false);
+        assert!(!snapshot.lock().unwrap().stopped);
+        assert!(!enforcer.get_extra().1);
+        // Reaching 100% clears top-up automatically.
+        snapshot.lock().unwrap().capacity = 100;
+        enforcer.reconcile(false);
+        assert!(!enforcer.get_extra().2);
     }
 }

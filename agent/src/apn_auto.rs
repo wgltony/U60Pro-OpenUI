@@ -42,7 +42,12 @@ pub fn registration(v: &Value, link: &Value) -> &'static str {
     if rat.contains("LIMITED") || rat.contains("EMERGENCY") {
         return "limited";
     }
-    if rat.contains("NO_SERVICE") || rat == "NO SERVICE" || rat.contains("SEARCH") {
+    if rat.contains("NO_SERVICE")
+        || rat == "NO SERVICE"
+        || rat.contains("SEARCH")
+        || rat.contains("NO_SRV")
+        || rat.contains("DENIED")
+    {
         return "search";
     }
     if rat.is_empty() || rat == "-" || rat == "UNKNOWN" {
@@ -469,6 +474,26 @@ impl Watch {
         if target == current {
             return Ok("offline");
         }
+        // A ready SIM may be camped for emergencies only. A missing packet
+        // session alone is not evidence of an APN failure. Gate new changes,
+        // never a rollback, on a separate, fresh serving network observation.
+        let radio =
+            ubus::call("zte_nwinfo_api", "nwinfo_get_netinfo", Some("{}")).map_err(|_| ())?;
+        if registration(&radio, &json!("offline")) != "offline"
+            || !string(&radio["rmcc"])
+                .parse::<u16>()
+                .is_ok_and(|v| (100..=999).contains(&v))
+        {
+            self.done = false;
+            self.source = "";
+            self.offline = 0;
+            return Ok("registration");
+        }
+        if !still_offline(s, c) {
+            self.done = false;
+            self.source = "";
+            return Ok("checking");
+        }
         if apply(&target).is_err() {
             if still_offline(s, c) {
                 let _ = apply(&current);
@@ -482,7 +507,11 @@ impl Watch {
     }
 }
 fn publish(s: &State, status: &str) {
-    let c = s.watch.card.as_ref();
+    let c = s
+        .watch
+        .card
+        .as_ref()
+        .filter(|_| s.watch.missing == 0 && status != "error");
     let link = match s.link {
         Some(Data::Online) => "online",
         Some(Data::Offline) => "offline",

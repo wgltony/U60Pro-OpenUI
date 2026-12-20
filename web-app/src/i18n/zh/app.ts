@@ -15,7 +15,7 @@ export default {
   'Radio metrics and locking': '信号指标与锁频',
   'Clients, Wi-Fi and relay': '终端、Wi-Fi 与中继',
   'WireGuard and Clash': 'WireGuard 与 Clash',
-  'APN, eSIM, data, TTL and SMS': 'APN、eSIM、流量、TTL 与短信',
+  'APN, eSIM, data and TTL': 'APN、eSIM、流量与 TTL',
   'The device screen': '设备小屏',
   'Metrics, tools and settings': '性能、工具与设置',
   'Reboot device': '重启设备',

@@ -7,6 +7,8 @@ import { Button, Field, Input, Select, Toggle } from '../../ui/controls'
 import { toast, toastError } from '../../ui/feedback'
 import { Card, Chip, Skeleton } from '../../ui/primitives'
 import { t } from '../../i18n'
+import GuestWifiCard from './GuestWifiCard'
+import { joinCode } from './wifiCode'
 
 const DFS_5G_CHANNELS = new Set(['52', '56', '60', '64', '100', '104', '108', '112', '116', '120', '124', '128', '132', '136', '140', '144'])
 
@@ -171,10 +173,10 @@ function BandCard({
         <div className="flex items-center justify-between">
           <div className="flex items-center gap-2">
             <span
-              className={`h-2 w-2 rounded-full ${masterEnabled ? (band.enabled ? 'bg-ok' : 'bg-danger') : 'bg-warn'}`}
+              className={`h-2 w-2 rounded-full ${masterEnabled ? (band.enabled ? (band.active === false ? 'bg-warn' : 'bg-ok') : 'bg-danger') : 'bg-warn'}`}
             />
             <span className="text-[13px] text-ink2">
-              {masterEnabled ? (band.enabled ? t('Enabled') : t('Disabled')) : t('Master off')}
+              {masterEnabled ? (band.enabled ? (band.active === false ? t('Not broadcasting') : t('Enabled')) : t('Disabled')) : t('Master off')}
             </span>
             {band.clients != null && (
               <span className="text-[12px] text-ink3">
@@ -184,6 +186,9 @@ function BandCard({
           </div>
           <Toggle checked={band.enabled} onChange={toggleRadio} disabled={busy} label={t('Toggle {band} radio', { band: label })} />
         </div>
+        {masterEnabled && band.enabled && band.active === false && (
+          <p className="text-[12px] text-warn">{t('Settings saved. This band may be busy with Wi-Fi relay. Join the other active band.')}</p>
+        )}
         {!masterEnabled && (
           <p className="text-[12px] text-warn">{t('Global Wi-Fi is off. Band settings are still saved.')}</p>
         )}
@@ -241,14 +246,14 @@ function BandCard({
           <>
             <div className="grid grid-cols-2 gap-x-3 gap-y-2">
               <Info label="SSID" value={band.ssid ?? '\u2014'} strong />
-              <Secret key={JSON.stringify([band.ssid, band.password, band.security, band.hidden])} band={band} />
+              <Secret key={JSON.stringify([band.ssid, band.password, band.security, band.hidden, band.active, masterEnabled])} band={{ ...band, enabled: masterEnabled && band.enabled }} />
               <Info label={t('Channel')} value={configuredChannel === 'auto' ? t('Auto ({channel})', { channel: band.actualChannel ?? band.channel ?? '\u2014' }) : configuredChannel} />
               <Info label={t('Bandwidth')} value={formatBandwidthMode(band.configuredBandwidth)} />
               <Info label={t('Security')} value={band.security ?? '\u2014'} />
               <Info label={t('Hidden')} value={band.hidden ? t('Yes') : t('No')} />
             </div>
             <div className="rounded-lg bg-surface2/70 px-3 py-2">
-              <p className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Channel insights')}</p>
+              <p className="mb-1 text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Channel insights')}</p>
               {insights.length > 0 ? (
                 <div className="space-y-1">
                   {insights.map((insight, i) => (
@@ -271,16 +276,6 @@ function BandCard({
 const MASK = '••••••••'
 const REVEAL_MS = 30_000
 const QR_MS = 60_000
-
-// Wi-Fi join code (ZXing "WIFI:" format) understood by iOS and Android cameras.
-function joinCode(band: WifiBand): string | null {
-  const security = (band.security ?? '').toLowerCase()
-  const open = !security || security === 'none' || security === 'owe'
-  if (!band.ssid || (!open && (!band.password || band.password === MASK))) return null
-  const esc = (v: string) => v.replace(/([\\;,:"])/g, '\\$1')
-  const type = open ? 'nopass' : security.startsWith('wep') ? 'WEP' : security === 'sae' ? 'SAE' : 'WPA'
-  return `WIFI:T:${type};S:${esc(band.ssid)};${open ? '' : `P:${esc(band.password ?? '')};`}${band.hidden ? 'H:true;' : ''};`
-}
 
 // The password stays masked; showing it or its join code lasts a short while and ends
 // when the page is hidden, so a screen left open does not keep the secret on display.
@@ -309,7 +304,7 @@ function Secret({ band }: { band: WifiBand }) {
   return (
     <>
       <div className="min-w-0">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Password')}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Password')}</p>
         <div className="flex min-w-0 items-center gap-1">
           <p className="truncate font-mono text-[12px] text-ink2">{!band.password ? '\u2014' : shown?.kind === 'text' ? band.password : MASK}</p>
           {secret && (
@@ -329,7 +324,7 @@ function Secret({ band }: { band: WifiBand }) {
       {shown && code && shown.kind === 'qr' && (
         <div className="col-span-2 row-start-4 flex items-center gap-4 rounded-xl bg-surface2/70 p-3">
           <div className="shrink-0 rounded-lg bg-white p-2">
-            <QRCodeSVG value={code} size={132} level="M" marginSize={0} title={t('Join {ssid}', { ssid: band.ssid ?? '' })} />
+            <QRCodeSVG value={code} size={144} level="M" marginSize={4} title={t('Join {ssid}', { ssid: band.ssid ?? '' })} />
           </div>
           <div className="min-w-0 space-y-1.5 text-[12px] text-ink2">
             <p className="text-[13px] font-semibold text-ink">{t('Scan to join {ssid}', { ssid: band.ssid ?? '' })}</p>
@@ -345,7 +340,7 @@ function Secret({ band }: { band: WifiBand }) {
 function Info({ label, value, strong = false, mono = false }: { label: string; value: string; strong?: boolean; mono?: boolean }) {
   return (
     <div className="min-w-0">
-      <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{label}</p>
+      <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{label}</p>
       <p className={`truncate text-[13px] ${strong ? 'font-semibold text-ink' : 'text-ink2'} ${mono ? 'font-mono text-[12px]' : ''}`}>
         {value}
       </p>
@@ -440,14 +435,14 @@ export default function WifiTab() {
           </div>
           <Toggle checked={wifi.master_enabled} onChange={toggleMaster} disabled={busy || !wifi.master_supported} label={t('Master Wi-Fi switch')} />
         </div>
-        {wifi.wifi6_supported && (
-          <div className="mt-3 border-t border-line/8 pt-3">
-            <Chip tone={wifi.wifi6_enabled ? 'ok' : 'default'}>{wifi.wifi6_enabled ? t('Wi-Fi 6 enabled') : t('Wi-Fi 6 disabled')}</Chip>
-          </div>
-        )}
-        {wifi.wifi7_supported && (
-          <div className="mt-3 border-t border-line/8 pt-3">
-            <Chip tone="ok">{t('Wi-Fi 7 / 802.11be supported')}</Chip>
+        {(wifi.wifi6_supported || wifi.wifi7_supported) && (
+          <div className="mt-3 flex flex-wrap gap-2 border-t border-line/8 pt-3">
+            {wifi.wifi6_supported && (
+              <Chip tone={wifi.wifi6_enabled ? 'ok' : 'default'}>{wifi.wifi6_enabled ? t('Wi-Fi 6 enabled') : t('Wi-Fi 6 disabled')}</Chip>
+            )}
+            {wifi.wifi7_supported && (
+              <Chip tone="ok">{t('Wi-Fi 7 / 802.11be supported')}</Chip>
+            )}
           </div>
         )}
       </Card>
@@ -471,13 +466,7 @@ export default function WifiTab() {
         <BandCard label="5 GHz" band={wifi.band_5g} suffix="5g" masterEnabled={wifi.master_enabled} onRefresh={refresh} />
       </div>
 
-      {wifi.guest_ssid && (
-        <Card title={t('Guest network')}>
-          <p className="text-[13px] text-ink2">
-            SSID: <span className="font-semibold text-ink">{wifi.guest_ssid}</span>
-          </p>
-        </Card>
-      )}
+      <GuestWifiCard />
     </div>
   )
 }

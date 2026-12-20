@@ -3,10 +3,11 @@ import { api } from '../../data/api'
 import ScreenLock from './ScreenLock'
 import Wallpaper from './Wallpaper'
 import EarthCard from './EarthCard'
-import ClockCard from './ClockCard'
+import { ClockSummary } from './ClockCard'
 import type { DevUISettings, DevUIPageId, ScreenStatus } from '../../types'
 import { Button, Select, Toggle } from '../../ui/controls'
 import { Card, Chip, PageHeader } from '../../ui/primitives'
+import { Tabs } from '../../ui/Tabs'
 import { confirm } from '../../ui/feedback'
 import { N_, t, tm } from '../../i18n'
 
@@ -33,7 +34,8 @@ const CLASSIC_PRESET: DevUIPageId[] = ['overview', 'proxy', 'clash', 'esim']
 // i18n-ignore: each language is named in its own language
 const LANGUAGES = { zh: '中文', en: 'English' }
 const labels: Record<string, string> = { idle: N_('Stock UI'), starting: N_('Opening'), active: N_('DevUI active'), restoring: N_('Restoring'), error: N_('Recovery needs attention') }
-export default function DevUIPage() {
+export default function DevUIPage({ onOpenClock }: { onOpenClock?: () => void }) {
+  const [tab, setTab] = useState<'screen' | 'look' | 'menu'>('screen')
   const [status, setStatus] = useState<ScreenStatus | null>(null)
   const [settings, setSettings] = useState<DevUISettings | null>(null)
   const [draft, setDraft] = useState<DevUISettings | null>(null)
@@ -96,45 +98,60 @@ export default function DevUIPage() {
   const stale = draft && settings && draft.revision !== settings.revision
   return <div className="space-y-4">
     <PageHeader title="DevUI" sub={t('Device screen, ways to open it and live menu settings')} />
+    <Tabs
+      tabs={[
+        { id: 'screen', label: t('Screen & dashboard') },
+        { id: 'look', label: t('Wallpaper & lock') },
+        { id: 'menu', label: t('Launch & menu') },
+      ]}
+      active={tab}
+      onChange={setTab}
+    />
     {(error || loadError) && <p role="alert" className="rounded-lg border border-danger/20 bg-danger/5 p-3 text-sm text-danger">{tm(error || loadError)}</p>}
     {message && <p role="status" className="rounded-lg bg-accent/5 p-3 text-sm text-ink">{message}</p>}
-    <Card title={t('Device screen')} action={<Chip tone={status?.state === 'error' ? 'warn' : status?.running ? 'accent' : 'default'}>{status ? t(labels[status.state] ?? status.state) : t('Loading')}</Chip>}>
-      <div className="space-y-3">
-        <p className="text-[13px] text-ink2">{t('Open the touchscreen menu on your U60 Pro. Short-press the power button to sleep or wake the display; hold it to shut down or restart. Returning to the stock UI keeps your proxy settings and network connection.')}</p>
-        {status && (!status.available || !status.verified) && <p className="text-xs text-ink2">{t('The screen component must be installed and pass device recovery verification before it can open.')}</p>}
-        <div className="flex flex-wrap gap-2">
-          <Button variant="primary" disabled={busy || !status?.available || !status.verified || status.running} onClick={() => void change(true)}>{t('Open DevUI screen')}</Button>
-          <Button variant="outline" disabled={busy || !status?.available || (!status.running && status.state !== 'error')} onClick={() => void change(false)}>{t('Restore stock UI')}</Button>
+    {tab === 'screen' && <>
+      <Card title={t('Device screen')} action={<Chip tone={status?.state === 'error' ? 'warn' : status?.running ? 'accent' : 'default'}>{status ? t(labels[status.state] ?? status.state) : t('Loading')}</Chip>}>
+        <div className="space-y-3">
+          <p className="text-[13px] text-ink2">{t('Open the touchscreen menu on your U60 Pro. Short-press the power button to sleep or wake the display; hold it to shut down or restart. Returning to the stock UI keeps your proxy settings and network connection.')}</p>
+          {status && (!status.available || !status.verified) && <p className="text-xs text-ink2">{t('The screen component must be installed and pass device recovery verification before it can open.')}</p>}
+          <div className="flex flex-wrap gap-2">
+            <Button variant="primary" disabled={busy || !status?.available || !status.verified || status.running} onClick={() => void change(true)}>{t('Open DevUI screen')}</Button>
+            <Button variant="outline" disabled={busy || !status?.available || (!status.running && status.state !== 'error')} onClick={() => void change(false)}>{t('Restore stock UI')}</Button>
+          </div>
         </div>
+      </Card>
+      <ClockSummary onManage={onOpenClock} />
+      <EarthCard />
+    </>}
+    {tab === 'look' && <>
+      <Wallpaper />
+      <ScreenLock />
+    </>}
+    {tab === 'menu' && <>
+      <Card title={t('Ways to open DevUI')}>
+        <div className="divide-y divide-line/10">
+          <div className="flex items-start justify-between gap-4 pb-3"><div><p className="text-[13px] font-medium text-ink">{t('Open DevUI at startup')}</p><p className="mt-1 text-xs leading-relaxed text-ink2">{t('After the device starts, DevUI opens once the stock UI has finished starting. It does not open while the device charges switched off.')}</p></div><Toggle label={t('Enable opening at startup')} checked={draft?.open_at_boot ?? false} disabled={busy || !draft} onChange={v => edit({ open_at_boot: v })} /></div>
+          <div className="flex items-start justify-between gap-4 pt-3"><div><p className="text-[13px] font-medium text-ink">{t('Press four times to open DevUI')}</p><p className="mt-1 text-xs leading-relaxed text-ink2">{t('From the stock UI, make four short presses within 2.5 seconds, with no more than 0.7 seconds between presses. Long presses keep their factory behavior.')}</p><p className="mt-1 text-xs text-ink3">{status?.shortcut?.available ? tm(status.shortcut.message) : t('Power-key listener is not available on this device.')} {t('The stock display may turn on and off as you press.')}</p></div><Toggle label={t('Enable four-press shortcut')} checked={draft?.shortcut_enabled ?? false} disabled={busy || !draft} onChange={v => edit({ shortcut_enabled: v })} /></div>
+        </div>
+      </Card>
+      <Card title={t('Display preferences')}>
+        {draft ? <div className="grid gap-5 sm:grid-cols-2">
+          <label className="block text-[13px] text-ink">{t('Brightness')} <span className="float-right font-mono">{Math.round(draft.brightness / 255 * 100)}%</span><input aria-label={t('DevUI brightness')} className="mt-3 w-full accent-accent" type="range" min="20" max="255" value={draft.brightness} disabled={busy} onChange={e => edit({ brightness: Number(e.target.value) })} /><span className="mt-1 block text-xs text-ink3">{t('Applied live; changing brightness does not wake a sleeping screen.')}</span></label>
+          <label className="block text-[13px] text-ink">{t('Idle time')}<Select aria-label={t('DevUI idle timeout')} className="mt-2 w-full" value={draft.idle_seconds} disabled={busy} onChange={e => edit({ idle_seconds: Number(e.target.value) })}>{Array.from(new Set([30, 60, 120, 300, 600, draft.idle_seconds])).sort((a, b) => a - b).map(n => <option key={n} value={n}>{n < 60 ? t('{n} seconds', { n }) : n === 60 ? t('{n} minute', { n: 1 }) : t('{n} minutes', { n: n / 60 })}</option>)}</Select></label>
+          <label className="block text-[13px] text-ink">{t('When idle')}<Select aria-label={t('DevUI idle action')} className="mt-2 w-full" value={draft.idle_sleep ? 'sleep' : 'stock'} disabled={busy} onChange={e => edit({ idle_sleep: e.target.value === 'sleep' })}><option value="sleep">{t('Turn the screen off, stay in DevUI')}</option><option value="stock">{t('Return to the stock UI')}</option></Select><span className="mt-2 block text-xs text-ink3">{draft.idle_sleep ? t('A short power press wakes the screen.') : t('Unsaved device routing choices are discarded on idle return.')}</span></label>
+          <label className="block text-[13px] text-ink">{t('Startup page')}<Select aria-label={t('DevUI startup page')} className="mt-2 w-full" value={draft.home_page} disabled={busy} onChange={e => edit({ home_page: e.target.value as DevUISettings['home_page'] })}><option value="menu">{t('Main menu')}</option>{pages.filter(p => draft.menu_items.includes(p.id)).map(p => <option key={p.id} value={p.id}>{t(p.title)}</option>)}</Select></label>
+          <div className="block text-[13px] text-ink">{t('Screen language')}<span className="float-right">{LANGUAGES[draft.language ?? 'zh']}</span><span className="mt-2 block text-xs text-ink3">{t('Follows the language switch of this panel.')}</span></div>
+        </div> : <p className="text-sm text-ink2">{t('Loading display preferences…')}</p>}
+      </Card>
+      <Card title={t('Menu features')} action={<div className="flex items-center gap-1.5"><Button variant="outline" disabled={busy || !draft} onClick={() => edit({ menu_items: GRID_PRESET, home_page: 'menu' })}>{t('3×3 grid preset')}</Button><Button variant="outline" disabled={busy || !draft} onClick={() => edit({ menu_items: CLASSIC_PRESET, home_page: 'menu' })}>{t('Classic 4-row preset')}</Button></div>}>
+        <p className="mb-3 text-xs text-ink2">{t('Choose the controls shown on the device. Hiding a menu item does not disable its network feature. Stock UI and Back remain available.')} {t('Up to 9 features fit the 3×3 grid (1–4 items use rows). Saved profiles and Device routing stay reachable from the WireGuard page.')}</p>
+        <div className="divide-y divide-line/10">{pages.map(p => <label key={p.id} className="flex cursor-pointer items-center gap-3 py-3"><input type="checkbox" className="h-4 w-4 accent-accent" checked={draft?.menu_items.includes(p.id) ?? false} disabled={busy || !draft || (!draft.menu_items.includes(p.id) && draft.menu_items.length >= MAX_MENU_ITEMS)} onChange={e => { if (!draft) return; const items = e.target.checked ? [...draft.menu_items, p.id] : draft.menu_items.filter(id => id !== p.id); edit({ menu_items: items, home_page: draft.home_page !== 'menu' && !items.includes(draft.home_page) ? 'menu' : draft.home_page }) }} /><span><span className="block text-[13px] font-medium text-ink">{t(p.title)}</span><span className="text-xs text-ink2">{t(p.description)}</span></span></label>)}</div>
+      </Card>
+      <div className="sticky bottom-20 z-20 rounded-xl border border-line/10 bg-surface p-3 shadow-sm lg:bottom-2">
+        {stale && <p role="alert" className="mb-2 text-xs text-danger">{t('Settings changed in another session. Reload before saving.')}</p>}
+        {draft?.menu_items.length === 0 && <p role="alert" className="mb-2 text-xs text-danger">{t('Keep at least one menu feature enabled.')}</p>}
+        <div className="flex flex-wrap items-center gap-2"><Button variant="primary" disabled={busy || !editing.current || !draft?.menu_items.length || !!stale} onClick={() => void save()}>{busy ? t('Working…') : t('Save DevUI settings')}</Button><Button variant="outline" disabled={busy} onClick={() => void reload()}>{t('Reload settings')}</Button><span className="text-xs text-ink3">{editing.current ? t('Unsaved changes') : t('Settings saved on device')}</span></div>
       </div>
-    </Card>
-    <ClockCard />
-    <EarthCard />
-    <ScreenLock />
-    <Wallpaper />
-    <Card title={t('Ways to open DevUI')}>
-      <div className="divide-y divide-line/10">
-        <div className="flex items-start justify-between gap-4 pb-3"><div><p className="text-[13px] font-medium text-ink">{t('Open DevUI at startup')}</p><p className="mt-1 text-xs leading-relaxed text-ink2">{t('After the device starts, DevUI opens once the stock UI has finished starting. It does not open while the device charges switched off.')}</p></div><Toggle label={t('Enable opening at startup')} checked={draft?.open_at_boot ?? false} disabled={busy || !draft} onChange={v => edit({ open_at_boot: v })} /></div>
-        <div className="flex items-start justify-between gap-4 pt-3"><div><p className="text-[13px] font-medium text-ink">{t('Press four times to open DevUI')}</p><p className="mt-1 text-xs leading-relaxed text-ink2">{t('From the stock UI, make four short presses within 2.5 seconds, with no more than 0.7 seconds between presses. Long presses keep their factory behavior.')}</p><p className="mt-1 text-xs text-ink3">{status?.shortcut?.available ? tm(status.shortcut.message) : t('Power-key listener is not available on this device.')} {t('The stock display may turn on and off as you press.')}</p></div><Toggle label={t('Enable four-press shortcut')} checked={draft?.shortcut_enabled ?? false} disabled={busy || !draft} onChange={v => edit({ shortcut_enabled: v })} /></div>
-      </div>
-    </Card>
-    <Card title={t('Display preferences')}>
-      {draft ? <div className="grid gap-5 sm:grid-cols-2">
-        <label className="block text-[13px] text-ink">{t('Brightness')} <span className="float-right font-mono">{Math.round(draft.brightness / 255 * 100)}%</span><input aria-label={t('DevUI brightness')} className="mt-3 w-full accent-accent" type="range" min="20" max="255" value={draft.brightness} disabled={busy} onChange={e => edit({ brightness: Number(e.target.value) })} /><span className="mt-1 block text-xs text-ink3">{t('Applied live; changing brightness does not wake a sleeping screen.')}</span></label>
-        <label className="block text-[13px] text-ink">{t('Idle time')}<Select aria-label={t('DevUI idle timeout')} className="mt-2 w-full" value={draft.idle_seconds} disabled={busy} onChange={e => edit({ idle_seconds: Number(e.target.value) })}>{Array.from(new Set([30, 60, 120, 300, 600, draft.idle_seconds])).sort((a, b) => a - b).map(n => <option key={n} value={n}>{n < 60 ? t('{n} seconds', { n }) : n === 60 ? t('{n} minute', { n: 1 }) : t('{n} minutes', { n: n / 60 })}</option>)}</Select></label>
-        <label className="block text-[13px] text-ink">{t('When idle')}<Select aria-label={t('DevUI idle action')} className="mt-2 w-full" value={draft.idle_sleep ? 'sleep' : 'stock'} disabled={busy} onChange={e => edit({ idle_sleep: e.target.value === 'sleep' })}><option value="sleep">{t('Turn the screen off, stay in DevUI')}</option><option value="stock">{t('Return to the stock UI')}</option></Select><span className="mt-2 block text-xs text-ink3">{draft.idle_sleep ? t('A short power press wakes the screen.') : t('Unsaved device routing choices are discarded on idle return.')}</span></label>
-        <label className="block text-[13px] text-ink">{t('Startup page')}<Select aria-label={t('DevUI startup page')} className="mt-2 w-full" value={draft.home_page} disabled={busy} onChange={e => edit({ home_page: e.target.value as DevUISettings['home_page'] })}><option value="menu">{t('Main menu')}</option>{pages.filter(p => draft.menu_items.includes(p.id)).map(p => <option key={p.id} value={p.id}>{t(p.title)}</option>)}</Select></label>
-        <div className="block text-[13px] text-ink">{t('Screen language')}<span className="float-right">{LANGUAGES[draft.language ?? 'zh']}</span><span className="mt-2 block text-xs text-ink3">{t('Follows the language switch of this panel.')}</span></div>
-      </div> : <p className="text-sm text-ink2">{t('Loading display preferences…')}</p>}
-    </Card>
-    <Card title={t('Menu features')} action={<div className="flex items-center gap-1.5"><Button variant="outline" disabled={busy || !draft} onClick={() => edit({ menu_items: GRID_PRESET, home_page: 'menu' })}>{t('3×3 grid preset')}</Button><Button variant="outline" disabled={busy || !draft} onClick={() => edit({ menu_items: CLASSIC_PRESET, home_page: 'menu' })}>{t('Classic 4-row preset')}</Button></div>}>
-      <p className="mb-3 text-xs text-ink2">{t('Choose the controls shown on the device. Hiding a menu item does not disable its network feature. Stock UI and Back remain available.')} {t('Up to 9 features fit the 3×3 grid (1–4 items use rows). Saved profiles and Device routing stay reachable from the WireGuard page.')}</p>
-      <div className="divide-y divide-line/10">{pages.map(p => <label key={p.id} className="flex cursor-pointer items-center gap-3 py-3"><input type="checkbox" className="h-4 w-4 accent-accent" checked={draft?.menu_items.includes(p.id) ?? false} disabled={busy || !draft || (!draft.menu_items.includes(p.id) && draft.menu_items.length >= MAX_MENU_ITEMS)} onChange={e => { if (!draft) return; const items = e.target.checked ? [...draft.menu_items, p.id] : draft.menu_items.filter(id => id !== p.id); edit({ menu_items: items, home_page: draft.home_page !== 'menu' && !items.includes(draft.home_page) ? 'menu' : draft.home_page }) }} /><span><span className="block text-[13px] font-medium text-ink">{t(p.title)}</span><span className="text-xs text-ink2">{t(p.description)}</span></span></label>)}</div>
-    </Card>
-    <div className="sticky bottom-2 rounded-xl border border-line/10 bg-surface p-3 shadow-sm">
-      {stale && <p role="alert" className="mb-2 text-xs text-danger">{t('Settings changed in another session. Reload before saving.')}</p>}
-      {draft?.menu_items.length === 0 && <p role="alert" className="mb-2 text-xs text-danger">{t('Keep at least one menu feature enabled.')}</p>}
-      <div className="flex flex-wrap items-center gap-2"><Button variant="primary" disabled={busy || !editing.current || !draft?.menu_items.length || !!stale} onClick={() => void save()}>{busy ? t('Working…') : t('Save DevUI settings')}</Button><Button variant="outline" disabled={busy} onClick={() => void reload()}>{t('Reload settings')}</Button><span className="text-xs text-ink3">{editing.current ? t('Unsaved changes') : t('Settings saved on device')}</span></div>
-    </div>
+    </>}
   </div>
 }

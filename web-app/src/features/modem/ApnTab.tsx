@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useState } from 'react'
+import { post } from '../../data/client'
 import { api } from '../../data/api'
 import { t, N_ } from '../../i18n'
 import type { ApnProfile } from '../../types'
@@ -256,6 +257,23 @@ function SimSwitch({ auto, disabled, refresh }: { auto: AutoSim; disabled: boole
   const [busy, setBusy] = useState(false)
   const { data, error } = useHome()
   const status = !error && !disabled && !data?.sources?.signal?.stale ? serviceLabel(data?.signal) : ''
+  const signal = status ? data?.signal : undefined
+  const link = signal?.mobile_link ?? auto.link
+  const dataOff = link === 'disabled'
+  const ready = signal?.sim_status === 'ready'
+  const hint = signal?.no_sim ? t('Power off, reseat the SIM following the tray diagram, then restart. APN changes cannot fix an unread card.')
+    : signal?.service === 'pin' || signal?.service === 'puk' ? t('Unlock the SIM first. Do not guess the code.')
+    : signal?.service === 'limited' || signal?.service === 'search' ? t('Check coverage, carrier access and band locks before changing APNs.')
+    : dataOff ? t('Data must be enabled to test the APN.')
+    : signal?.service === 'offline' ? t('Check the data plan and the APN supplied by your carrier.') : ''
+  async function enableData() {
+    if (!await confirm({ title: t('Enable mobile data?'), body: t('Carrier or roaming charges may apply. Your APN is not changed by this button.'), confirmLabel: t('Enable') })) return
+    setBusy(true)
+    try {
+      await post('/api/monitor/action', { target: 'mobile', on: true })
+      toast(t('Mobile data enabled. Waiting for a fresh reading.'))
+    } catch (e) { toastError(e) } finally { refresh(); setBusy(false) }
+  }
   async function change(next: boolean) {
     if (!await confirm({ title: next ? t('Enable SIM switching?') : t('Disable SIM switching?') })) return
     setBusy(true)
@@ -271,9 +289,14 @@ function SimSwitch({ auto, disabled, refresh }: { auto: AutoSim; disabled: boole
   return <Card title={t('Switch APN with SIM')} action={<Toggle checked={auto.enabled} label={t('Switch APN with SIM')} disabled={busy || disabled} onChange={change} />}>
     <div className="mb-2 flex flex-wrap items-center gap-2 text-xs text-ink2">
       {status && <Chip tone={data?.signal?.service === 'online' ? 'ok' : 'warn'}>{status}</Chip>}
-      {auto.home && <span>{t('Home network')} · {auto.home}</span>}
+      {status && dataOff && signal?.service !== 'disabled' && <Chip tone="warn">{t('Mobile data off')}</Chip>}
+      {status && ready && auto.home && <span>{t('Home network')} · {auto.home}</span>}
       <span>{t('Saved SIMs: {n}', { n: auto.count })}</span>
     </div>
+    {status && hint && <div className="mb-3 rounded-xl border border-line/20 bg-surface2 p-3 text-[13px] leading-5">
+      <p>{hint}</p>
+      {dataOff && ready && <div className="mt-2"><Button variant="primary" loading={busy} disabled={busy || disabled} onClick={enableData}>{t('Enable mobile data')}</Button></div>}
+    </div>}
     <p role="status" className="text-[13px] font-medium">{apnLabel(disabled ? 'error' : auto.status)}</p>
     <p className="mt-1.5 text-xs leading-5 text-ink2">{t('Keep working connections. If disconnected, try the saved choice for this SIM, then a unique carrier profile. Revert a failed switch after about two minutes.')}</p>
   </Card>

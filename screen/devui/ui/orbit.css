@@ -1,37 +1,43 @@
 /* The native 320x480 viewport is already painted when this overlay is drawn. */
 html,body { background:transparent; color:#f6f8ff; }
-.bar { background:rgba(5,9,22,0.65); border-color:#28324a; }
-.card,.row,.tile,.btn { background:rgba(6,11,27,0.82); border-color:rgba(185,209,255,0.23); }
+.bar { background:rgba(5,9,22,0.72); border-color:#28324a; }
+.card,.row,.tile,.btn { background:rgba(6,11,27,0.84); border-color:rgba(185,209,255,0.22); }
 .row.current,.btn.chosen,.btn.primary { background:#245eba; border-color:#5496fc; color:white; }
 .btn.danger { background:#391724; border-color:#a44357; }
 .btn.disabled,.row.off { background:#111628; color:#858ca0; }
 .track.on { background:#3588ff; }
-.muted,.sub,.label { color:#c1cbe0; }
-.faint,.chev { color:#a8b5d0; }
-.glass { display:block; background:rgba(4,9,22,0.73); border:1px solid rgba(175,204,250,0.25); border-radius:16px; }
-.glass.compact { border-radius:14px; }
-.glass.sea { background:rgba(5,45,48,0.76); border-color:rgba(98,255,208,0.38); }
-.glass.sky { background:rgba(7,38,87,0.80); border-color:rgba(89,169,255,0.53); }
-.glass.lit { background:rgba(25,68,140,0.78); border-color:#689efa; }
-.glass.quiet { background:rgba(3,7,19,0.82); }
+.muted,.sub,.label { color:#cbd5e8; }
+.faint,.chev { color:#aebcd6; }
+.glass { display:block; background:rgba(5,9,23,0.78); border:1px solid rgba(185,204,250,0.27); border-radius:14px; }
+.glass.compact { border-radius:11px; }
+.glass.scope,.glass.dial { background:rgba(3,12,26,0.78); border-color:rgba(95,211,255,0.38); }
+.glass.sea { background:rgba(5,45,48,0.80); border-color:rgba(98,255,208,0.38); }
+.glass.sky { background:rgba(7,38,87,0.84); border-color:rgba(89,169,255,0.53); }
+.glass.lit { background:rgba(28,76,154,0.86); border-color:#72a8ff; }
+.glass.err { background:rgba(74,20,30,0.86); border-color:rgba(255,134,130,0.55); }
+.glass.quiet { background:rgba(3,7,19,0.77); }
+.glass.focus { background:rgba(8,48,121,0.79); border-color:rgba(115,176,255,0.80); }
+.glass.caution { background:rgba(43,28,16,0.82); border-color:rgba(255,185,99,0.47); }
+.glass.ocean { background:rgba(5,45,57,0.82); border-color:rgba(98,215,255,0.48); }
 .orbit-hit { display:block; background:transparent; }
 .orbit-text { color:#f6f8ff; }
-.orbit-text.soft { color:#c2cce1; }
+.orbit-text.soft { color:#c1cfe6; }
 .orbit-text.azure { color:#85bbff; }
 .orbit-text.lilac { color:#c5a4ff; }
 .orbit-text.mint { color:#73efac; }
 .orbit-text.amber { color:#ffd188; }
-.orbit-text.dim { color:#99a7c1; }
+.orbit-text.dim { color:#a1b4d4; }
 .orbit-text.ice { color:#81d9ff; }
 .orbit-text.coral { color:#ff9e91; }
 .orbit-text.gold { color:#ffbd78; }
-/* Match longer figures and dense small text with distinct weights. */
+/* Match longer figures and dense small text with distinct weights; keep 12-13px CJK crisp. */
 .orbit-text.head,.orbit-text.title,.orbit-text.fig { font-weight:600; }
 .orbit-text.medium { font-weight:500; }
-.orbit-text.clock { font-weight:600; color:#ffffff; }
+.orbit-text.fine { font-weight:400; }
+.orbit-text.clock { font-weight:700; color:#ffffff; }
 .orbit-text.display { font-weight:700; }
-.orbit-text.small { font-weight:500; color:#c5d3e9; }
+.orbit-text.small { font-weight:400; color:#cbd5e8; }
 /* A unit after its figure: smaller, dimmer, a hair apart. */
-.unit { color:#a9b6d0; font-weight:500; padding-left:3px; }
-.display .unit { color:#c7d2e8; font-weight:600; padding-left:6px; }
-.pill { background:rgba(3,7,19,0.74); border:1px solid rgba(184,202,255,0.22); border-radius:13px; }
+.unit { color:#b6c3dc; font-weight:500; padding-left:3px; }
+.display .unit { color:#cfd9ee; font-weight:600; padding-left:6px; }
+.pill { background:rgba(3,7,19,0.82); border:1px solid rgba(184,202,255,0.26); border-radius:13px; }

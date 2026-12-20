@@ -88,7 +88,9 @@ struct orbit_live {
   char source, clock[6];
   long long down,up,today,cycle,fallback,extra;
   long long revision, budget_gb, unread, local_epoch,thermal[4],week[7];
-  int flags;
+  int flags, scheduled, push;
+  char shield[10];
+  long long blocked_dns,shield_rev,shield_pause;
 };
 static long long orbit_number(const char *s) {
   if(!*s||strspn(s,"0123456789")!=strlen(s))return -1;
@@ -100,22 +102,57 @@ static void parse_live(char **f,int n,struct orbit_live *v) {
     .today=orbit_number(f[5]),.cycle=orbit_number(f[6]),.fallback=orbit_number(f[7]),.extra=orbit_number(f[8]),.revision=-1};
   if(n>=13) {
     long long rev=orbit_number(f[10]),flags=orbit_number(f[11]),gb=orbit_number(f[12]);
-    if(rev>=0&&rev<=UINT32_MAX&&flags>=0&&flags<=127&&gb>=0&&gb<=100000) {
+    if(rev>=0&&rev<=UINT32_MAX&&flags>=0&&flags<=255&&gb>=0&&gb<=100000) {
       v->revision=rev;v->flags=(int)flags;v->budget_gb=gb;
     }
   }
   v->unread=n>=14?orbit_number(f[13]):-1;
   for(int i=0;i<4;i++)v->thermal[i]=n>15+i?orbit_number(f[15+i]):-1;
   for(int i=0;i<7;i++)v->week[i]=n>19+i?orbit_number(f[19+i]):-1;
+  v->scheduled=n>=27&&!strcmp(f[26],"1");
+  v->push=n>=28&&!strcmp(f[27],"1");
+  /* Older agents advertised a read-only QR link, not a master switch. */
+  v->shield_rev=n>=32?orbit_number(f[30]):-1;
+  v->shield_pause=n>=32?orbit_number(f[31]):-1;
+  if(n>=30) {
+    snprintf(v->shield,sizeof(v->shield),"%s",f[28]);
+    v->blocked_dns=orbit_number(f[29]);
+  }
   v->local_epoch=n>=15?orbit_number(f[14]):-1;
   const char *s=f[9];
   if(strlen(s)==5&&s[2]==':'&&strspn(s,"0123456789")==2&&strspn(s+3,"0123456789")==2&&atoi(s)<24&&atoi(s+3)<60)
     memcpy(v->clock,s,6);
 }
+/* v 1 otg nfc guest_on guest_rem chg_flags batt_rem_mins auto_flags otg_floor profile speed_x10 ttfb age */
+struct orbit_extras {
+  int has, otg, nfc, guest_on;
+  unsigned guest_rem;
+  int chg_flags, batt_rem_mins, auto_flags, otg_floor;
+  char profile[16];
+  unsigned speed_x10, speed_ttfb, speed_age;
+};
+static void parse_extras(char **f,int n,struct orbit_extras *e) {
+  if(n<14||strcmp(f[1],"1"))return;
+  memset(e,0,sizeof(*e));
+  e->has=1;
+  e->otg=!strcmp(f[2],"1")?1:!strcmp(f[2],"0")?0:-1;
+  e->nfc=!strcmp(f[3],"1")?1:!strcmp(f[3],"0")?0:-1;
+  e->guest_on=!strcmp(f[4],"1");
+  e->guest_rem=(unsigned)strtoul(f[5],NULL,10);
+  e->chg_flags=atoi(f[6]);
+  e->batt_rem_mins=atoi(f[7]);
+  e->auto_flags=atoi(f[8]);
+  e->otg_floor=atoi(f[9]);
+  snprintf(e->profile,sizeof(e->profile),"%s",f[10]);
+  if(!strcmp(e->profile,"-"))e->profile[0]=0;
+  e->speed_x10=(unsigned)strtoul(f[11],NULL,10);
+  e->speed_ttfb=(unsigned)strtoul(f[12],NULL,10);
+  e->speed_age=(unsigned)strtoul(f[13],NULL,10);
+}
 struct toolbox_info {
   unsigned long long sampled,channel;
   int width_mhz;
-  char service[16],apn_state[16];
+  char service[16],apn_state[16],mobile_link[12],sim_status[12];
   int has;
   long long rssi, rsrp, rsrq, sinr;
   char radio[16], band[16], net_select[16], lte_bands[32], nr_bands[32], pci[16];
@@ -428,6 +465,8 @@ static void parse_toolbox(char **f, int n, struct toolbox_info *h) {
   h->sim = n >= 41 && strcmp(f[40], "-") ? atoi(f[40]) != 0 : -1;
   if(n>=42)h->sampled=u64_field(f[41]);
   if(n>=45) {
+    if(n>=47)COPY(h->mobile_link,f[46]);
+    if(n>=48)COPY(h->sim_status,f[47]);
     COPY(h->service,f[42]);COPY(h->apn_state,f[43]);
     long long ch=orbit_number(f[44]);
     if(ch>0&&ch<=3279165)h->channel=(unsigned long long)ch;

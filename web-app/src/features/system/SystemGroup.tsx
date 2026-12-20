@@ -8,8 +8,10 @@ import SettingsTab from './SettingsTab'
 
 type Tab = 'metrics' | 'tools' | 'settings'
 
-export default function SystemGroup({ onLogout }: { onLogout: () => void }) {
-  const [tab, setTab] = useState<Tab>('metrics')
+export default function SystemGroup({ onLogout, tab = 'metrics', onTabChange }: { onLogout: () => void; tab?: Tab; onTabChange?: (next: Tab) => void }) {
+  const [localTab, setLocalTab] = useState<Tab>(tab)
+  const active = onTabChange ? tab : localTab
+  const setTab = onTabChange ?? setLocalTab
 
   return (
     <div className="space-y-4">
@@ -21,13 +23,13 @@ export default function SystemGroup({ onLogout }: { onLogout: () => void }) {
           { id: 'tools', label: t('Tools') },
           { id: 'settings', label: t('Settings') },
         ]}
-        active={tab}
+        active={active}
         onChange={setTab}
       />
 
-      {tab === 'metrics' && <MetricsTab />}
-      {tab === 'tools' && <ToolsTab />}
-      {tab === 'settings' && <SettingsTab onLogout={onLogout} />}
+      {active === 'metrics' && <MetricsTab />}
+      {active === 'tools' && <ToolsTab />}
+      {active === 'settings' && <SettingsTab onLogout={onLogout} />}
     </div>
   )
 }

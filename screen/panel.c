@@ -85,6 +85,7 @@ struct snapshot {
   struct toolbox_info toolbox;
   struct speed_chart chart;
   struct orbit_live live;
+  struct orbit_extras extras;
   struct wifi_sta wsta[16];
   struct wifi_blocked wblk[32];
   int nwsta, nwblk;
@@ -237,6 +238,8 @@ static int admin_confirm_valid(void) {
   int row=confirm_target&3,enabled=(confirm_target>>2)&1;
   return admin_can(row) && data.admin.rev==confirm_rev && admin_value(row)!=enabled;
 }
+static void back(void);
+static void panel_apply_brightness(int level);
 #include "devui/relay_editor.h"
 #include "devui/imei_state.h"
 #include "devui/render.h"
@@ -344,7 +347,7 @@ static int parse_snapshot(char *buf, struct snapshot *out) {
     else if (!strncmp(line,"I1",2)) {
       if(imei_seen++ || !parse_imei(line,&s.imei))imei_bad=1;
     }
-    else if (line[0] && strchr("ABKkUMXxEQqRHGTthLlwIij", line[0]) && line[1] == '\t') {
+    else if (line[0] && strchr("ABKkUMXxEQqRHGTthLlwIijv", line[0]) && line[1] == '\t') {
       char *f[48]; /* H has up to 46 fields */
       int n = split_tabs(line, f, 48);
       switch (f[0][0]) {
@@ -368,6 +371,7 @@ static int parse_snapshot(char *buf, struct snapshot *out) {
       case 'w': parse_relay_scan(f,n,&s.relay);break;
       case 'H': parse_toolbox(f, n, &s.toolbox); break;
       case 'j': parse_live(f,n,&s.live); break;
+      case 'v': parse_extras(f,n,&s.extras); break;
       case 'G': parse_speed_chart(f, n, &s.chart); break;
       case 'I': if (s.nwsta < 16 && parse_wifi_sta(f, n, &s.wsta[s.nwsta])) s.nwsta++; break;
       case 'i': if (s.nwblk < 32 && parse_wifi_blocked(f, n, &s.wblk[s.nwblk])) s.nwblk++; break;
@@ -753,6 +757,12 @@ static int power_open(void) {
   return -1;
 }
 static int power_check;
+static int live_on_level = 128;
+static void panel_apply_brightness(int level) {
+  if (level < 20 || level > 255) return;
+  live_on_level = level;
+  if (screen_awake) brightness(level);
+}
 static int screen_toggle(int *on_level) {
   int current = readint(BL);
   if (screen_awake && current > 0) *on_level = current;
@@ -1003,12 +1013,25 @@ static int input_event(struct input_touch *t, struct input_event *e) {
     if (!screen_awake || t->suppress) t->multi = 1;
     t->end_x = x; t->end_y = y;
     if (abs(y - t->sy) > t->max_dy) t->max_dy = abs(y - t->sy);
-    if (abs(x - t->sx) > 12 || t->max_dy > 12)
+    if (abs(x - t->sx) > 18 || t->max_dy > 18)
       t->moved = 1;
   } else if (t->down && t->id[0] < 0) {
     if (screen_awake && !t->suppress && !t->multi) {
       if (!t->moved) tap(t->sx, t->sy);
-      else orbit_swipe(t->end_x - t->sx, t->end_y - t->sy, t->max_dy);
+      else {
+        int dx = t->end_x - t->sx, dy = t->end_y - t->sy;
+        int is_swipe = (orbit_glance && dy <= -64 && abs(dx) * 2 < -dy)
+                    || (ob_gate() && dy >= 64 && abs(dx) * 2 < dy)
+                    || (!orbit_glance && !ob_gate() && abs(dx) >= 54 && t->max_dy <= 48 && t->max_dy * 2 < abs(dx));
+        if (is_swipe) orbit_swipe(dx, dy, t->max_dy);
+        else if (abs(dx) < 44 && t->max_dy < 44 && (!orbit_glance || ob_gate())) {
+          char a0[96];
+          snprintf(a0, sizeof(a0), "%s", panel_hit(t->sx, t->sy));
+          if (!strncmp(a0, "act:", 4) && strcmp(a0, "act:none") &&
+              !strcmp(a0, panel_hit(t->end_x, t->end_y)))
+            tap(t->end_x, t->end_y);
+        }
+      }
     }
     t->down = 0;
     return 1;
@@ -1172,6 +1195,7 @@ static int input_self_test(void) {
 }
 static int panel(int heartbeat, int idle_seconds) {
   page = MENU;
+  ob_load_style();orbit_tab=ob_style.home;
   struct qpic_ctx drm;
   struct input_touch input;
   int result = 1;
@@ -1190,8 +1214,8 @@ static int panel(int heartbeat, int idle_seconds) {
     drm_destroy(&drm); close(input.fd); return 1;
   }
   struct power_button key = {0};
-  int on_level = settings_brightness, check_step = 0;
-  if (on_level <= 0) on_level = 128;
+  live_on_level = settings_brightness > 0 ? settings_brightness : 128;
+  int check_step = 0;
   screen_awake = 1;
   long long started = monotonic_ms();
   long long last = monotonic_ms(), next = 0, beat = 0, contact = last, charge_at = 0;
@@ -1200,17 +1224,20 @@ static int panel(int heartbeat, int idle_seconds) {
   char reply[49152];
   while (!g_stop && !quitting) {
     long long now = monotonic_ms();
+    /* Do not sleep mid-measurement or while displaying a 45s QR code. */
+    if (!idle_seconds && screen_awake && (measuring >= 0 || orbit_sheet == OB_SHARE || pending))
+      last = now;
     /* Idle: back to the stock UI, or with the owner's choice the screen goes dark and DevUI
      * stays. An explicit --supervise time, as the recovery check uses, always ends. */
     if (now - last >= (long long)(idle_seconds ? idle_seconds : settings_idle) * 1000) {
       if (idle_seconds || !settings_sleep)
         break;
-      if (screen_awake && screen_toggle(&on_level))
+      if (screen_awake && screen_toggle(&live_on_level))
         goto end;
       last = now;
     }
     if (now >= next) {
-      next = now + 2000;
+      next = now + (screen_awake ? 2000 : 6000);
       ob_lock_check();
       struct snapshot incoming;
       long long request_started=monotonic_ms();
@@ -1222,8 +1249,8 @@ static int panel(int heartbeat, int idle_seconds) {
           int old_brightness = settings_brightness;
           int changed = update_settings(&data);
           if (changed) {
-            on_level = settings_brightness;
-            if (screen_awake && !first && old_brightness != on_level) brightness(on_level);
+            live_on_level = settings_brightness;
+            if (screen_awake && !first && old_brightness != live_on_level) brightness(live_on_level);
           }
           track_status(changed);
           orbit_sample();
@@ -1232,6 +1259,7 @@ static int panel(int heartbeat, int idle_seconds) {
       }
     }
     ob_code_tick(now);
+    if (screen_awake && ob_lock_due(now)) need_draw = 1;
     /* Node pages read their lists from the agent's cached view. */
     if ((page == NODES || page == GROUP) && now >= page_fetch_at && screen_awake)
       refresh_page();
@@ -1266,16 +1294,16 @@ static int panel(int heartbeat, int idle_seconds) {
       need_draw = 0;
       if (first) {
         // QPIC modeset can reset the backlight. Illuminate only after a real frame.
-        brightness(on_level);
-        if (readint(BL) != on_level) goto end;
+        brightness(live_on_level);
+        if (readint(BL) != live_on_level) goto end;
         settling = 2;
         settle_at = now + 150;
         first = 0;
-        logline("first frame committed; backlight=%d", on_level);
+        logline("first frame committed; backlight=%d", live_on_level);
       } else if (settling && now >= settle_at) {
         // Two bounded commits after modeset; no touch is required to prime QPIC.
-        brightness(on_level);
-        if (readint(BL) != on_level) goto end;
+        brightness(live_on_level);
+        if (readint(BL) != live_on_level) goto end;
         settling--;
         settle_at = now + 200;
         if (!settling) {
@@ -1290,14 +1318,15 @@ static int panel(int heartbeat, int idle_seconds) {
     }
     if (getppid() == 1)
       break;
-    if (power_check && check_step < 3 && now - started >= (check_step + 1) * 1000) {
-      if (screen_toggle(&on_level)) goto end;
+    if (power_check && !first && !settling && check_step < 3 && now - started >= (check_step + 1) * 1000) {
+      if (screen_toggle(&live_on_level)) goto end;
       input.multi = 1;
       check_step++;
     }
     struct pollfd p[2] = {{.fd = input.fd, .events = POLLIN},
                          {.fd = keyfd, .events = POLLIN}};
-    if (poll(p, 2, 50) < 0 && errno != EINTR) goto end;
+    /* Sleep with 500ms timeout to cut idle wakeups 10x; power key wakes poll() immediately. */
+    if (poll(p, 2, screen_awake ? 50 : 500) < 0 && errno != EINTR) goto end;
     if ((p[0].revents | p[1].revents) & (POLLERR | POLLHUP | POLLNVAL)) goto end;
     struct input_event ev;
     input.suppress = 0;
@@ -1306,7 +1335,8 @@ static int panel(int heartbeat, int idle_seconds) {
       long long stamp = (long long)ev.time.tv_sec * 1000 + ev.time.tv_usec / 1000;
       int press = power_event(&key, ev.type, ev.code, ev.value, stamp);
       if (press == POWER_SHORT) {
-        if (screen_toggle(&on_level)) goto end;
+        if (screen_toggle(&live_on_level)) goto end;
+        if (screen_awake) next = 0;
         input.multi = 1;
         input.suppress = 1; /* Reject touch queued across a backlight transition. */
         last = monotonic_ms();
@@ -1314,7 +1344,8 @@ static int panel(int heartbeat, int idle_seconds) {
     }
     /* A long press opens the power menu, waking a dark screen for it. */
     if (held || power_hold(&key, power_now())) {
-      if (!screen_awake && screen_toggle(&on_level)) goto end;
+      if (!screen_awake && screen_toggle(&live_on_level)) goto end;
+      if (screen_awake) next = 0;
       input.multi = 1;
       input.suppress = 1;
       last = monotonic_ms();
@@ -1517,6 +1548,7 @@ int main(int argc, char **argv) {
   return 2;
 }
 #else
+static void panel_apply_brightness(int level) { (void)level; }
 static void dump(struct drm_buf *b, const char *path) {
   FILE *f = fopen(path, "wb");
   assert(f);

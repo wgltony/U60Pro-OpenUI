@@ -352,7 +352,7 @@ STATE = {
         "available": True, "battery_available": True, "charger_available": True,
         "charging_stopped": False, "battery_status": "Charging", "capacity": 78,
         "charge_limit_enabled": False, "charge_limit": 90, "hysteresis": 5,
-        "manual_override": False,
+        "manual_override": False, "thermal_protect": False, "thermal_throttled": False, "top_up": False,
     },
     "charger": {"otg_powerbank_state": 0, "direct_power_supply_mode": "disable"},
     "ttl": {"active": False, "ipv6_active": False, "ttl_value": 0},
@@ -1213,8 +1213,25 @@ STATE["core_run"] = None
 STATE["screen_settings"] = {"revision": 1, "shortcut_enabled": False, "brightness": 128, "idle_seconds": 120, "home_page": "menu", "menu_items": ["overview", "proxy", "wireguard", "clash"], "language": "zh", "open_at_boot": False, "idle_sleep": True}
 # Like agent/src/orbit.rs: dashboard preferences beside, not inside, the DevUI settings.
 STATE["earth"] = {"revision": 0, "budget_gb": 100, "midnight": False, "system_card": False, "hide_names": False,
-                  "skip_glance": False, "classic": False, "clock_shift_minutes": 0}
+                  "skip_glance": False, "classic": False, "byte_rates": False, "reduce_motion": False, "sms_preview": False, "clock_shift_minutes": 0}
 STATE["screen"] = {"available": True, "verified": True, "running": False, "state": "idle", "settings_revision": 1, "shortcut": {"available": True, "message": "Shortcut disabled"}}
+STATE["wall"] = {"home": False, "wake": False}
+STATE["alerts_cfg"] = {
+    "enabled": False, "last_ok": None, "last_event": None,
+    "bark_url": "https://api.day.app", "has_bark_key": False,
+    "webhook_kind": "", "has_webhook_url": False, "has_tg_token": False, "tg_chat_id": "",
+    "events": {"sms": True, "sms_preview": False, "quota": True, "battery_low": True, "overheat": True, "relay_fallback": True, "new_client": False, "watchdog": True, "otg_cutoff": True},
+}
+STATE["automation"] = {
+    "config": {"otg_floor_pct": 30, "watchdog_enabled": False, "watchdog_fail_threshold": 3, "watchdog_cooldown_mins": 10, "relay_no_leak": False, "idle_save_mins": 0, "active_profile": None},
+    "status": {"watchdog_fails": 0, "watchdog_triggers": 0, "watchdog_last_ts": 0, "relay_mobile_paused": False, "idle_power_saving": False, "idle_zero_secs": 0, "otg_cutoffs": 0},
+}
+STATE["guest_wifi"] = {
+    "supported": True, "enabled": False, "band_2g": False, "band_5g": False,
+    "ssid": "U60Pro_Guest", "security": "none", "has_password": False,
+    "isolate": True, "limit_mbps": 20, "duration_mins": 120, "remaining_secs": 0, "clients": 0,
+}
+STATE["cell_bookmarks"] = []
 
 
 def clock_status():
@@ -1434,10 +1451,22 @@ ROUTES_GET = {
     "/api/screen": lambda: STATE["screen"],
     "/api/screen/settings": lambda: STATE["screen_settings"],
     "/api/screen/earth": lambda: STATE["earth"],
+    "/api/screen/wall": lambda: STATE["wall"],
     "/api/screen/lock": lambda: {"enabled": False},
     "/api/system/clock": clock_status,
     "/api/monitor": monitor_status,
-    "/api/sms/alerts": lambda: {"enabled": False, "last_ok": None},
+    "/api/shield": lambda: {
+        "config": {"enabled": True, "enhanced": True, "revision": 1, "allow": [], "block": []},
+        "state": "active", "pause_seconds": 0, "basic": 119, "version": "2026.1219.2303.16", "tier": "Light", "entries": 92088, "light": 92088,
+        "paths": [{"queries": 840, "blocked": 92}, {"queries": 1210, "blocked": 236}, {"queries": 0, "blocked": 0}],
+        "recent": [{"rule": "doubleclick.net", "path": 1, "count": 24},
+                   {"rule": "ads.example.org", "path": 0, "count": 6}],
+    },
+    "/api/automation": lambda: STATE["automation"],
+    "/api/wifi/guest": lambda: STATE["guest_wifi"],
+    "/api/cell/bookmarks": lambda: {"bookmarks": STATE["cell_bookmarks"]},
+    "/api/sms/alerts": lambda: {"enabled": STATE["alerts_cfg"]["enabled"], "last_ok": STATE["alerts_cfg"]["last_ok"]},
+    "/api/alerts/config": lambda: STATE["alerts_cfg"],
     "/api/dashboard": dashboard_batch,
     "/api/network/clients": clients,
     "/api/wifi/blocked": blocklist,
@@ -1510,6 +1539,7 @@ ROUTES_POST = {
     "/api/esim/delete": esim_delete,
     "/api/wifi/uplink/scan": uplink_scan,
     "/api/wifi/uplink/login": uplink_login,
+    "/api/wifi/guest/qr": lambda body: {"code": "WIFI:T:WPA;S:U60Pro_Guest;P:demo-guest-only;;"} if STATE["guest_wifi"].get("broadcasting") else {"code": ""},
     "/api/sms/list": lambda body: sms_list(),
     "/api/system/kill-bloat": lambda body: {
         "killed": [
@@ -1560,6 +1590,8 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_GET(self):
         path = self.path.split("?")[0]
+        if path == "/api/shield/action":
+            return self._send({"ok": False, "error": "Read-only demo"}, 409)
         if path == "/api/auth/login":
             return self._send({"ok": False, "error": "use POST"}, 405)
         fn = ROUTES_GET.get(path)
@@ -1569,7 +1601,15 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         path = self.path.split("?")[0]
+        if path in ("/api/screen/wall/home", "/api/screen/wall/wake"):
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length > 0 else b""
+            slot = "home" if path.endswith("/home") else "wake"
+            STATE["wall"][slot] = len(raw) > 1
+            return self._send({"ok": True, "data": STATE["wall"]})
         body = self._body()
+        if path == "/api/shield/action":
+            return self._send({"ok": False, "error": "Read-only demo"}, 409)
         if path == "/api/auth/login":
             return self._send({"ok": True, "data": {"token": "demo-token"}})
         if path == '/api/imei':
@@ -1589,6 +1629,9 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_PUT(self):
         path = self.path.split("?")[0]
+        if path in ("/api/shield", "/api/shield/light", "/api/shield/feed"):
+            self.rfile.read(int(self.headers.get("Content-Length") or 0))
+            return self._send({"ok": False, "error": "Read-only demo"}, 409)
         if path == "/api/clash/core/upload":
             # The raw file, not JSON; streamed like the agent does past its 1 MiB body limit.
             try:
@@ -1599,6 +1642,12 @@ class Handler(BaseHTTPRequestHandler):
                 return self._send({"ok": False, "error": str(error)}, 413)
             except ValueError as error:
                 return self._send({"ok": False, "error": str(error)}, 400)
+        if path in ("/api/screen/wall/home", "/api/screen/wall/wake"):
+            length = int(self.headers.get("Content-Length") or 0)
+            raw = self.rfile.read(length) if length > 0 else b""
+            slot = "home" if path.endswith("/home") else "wake"
+            STATE["wall"][slot] = len(raw) > 1
+            return self._send({"ok": True, "data": STATE["wall"]})
         body = self._body()
         if path == "/api/screen/language":
             old = STATE["screen_settings"]

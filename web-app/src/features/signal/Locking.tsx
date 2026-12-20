@@ -6,6 +6,7 @@ import type { ModemCapabilities, SignalInfo } from '../../types'
 import { Button, Field, Input } from '../../ui/controls'
 import { toast, toastError, confirm } from '../../ui/feedback'
 import { Card, Chip, Skeleton } from '../../ui/primitives'
+import CellBookmarksCard from './CellBookmarksCard'
 
 // ── Network mode ──────────────────────────────────────────────────────────────
 
@@ -64,7 +65,15 @@ function NetworkMode({ currentMode, modes, onApplied }: { currentMode: string; m
 
 // ── Serving cells with one-tap lock ───────────────────────────────────────────
 
-function ServingCells({ signal, onLock }: { signal: SignalInfo; onLock: (type: 'nr' | 'lte', pci: number, earfcn: number, band?: string) => void }) {
+function ServingCells({
+  signal,
+  onLock,
+  onBookmark,
+}: {
+  signal: SignalInfo
+  onLock: (type: 'nr' | 'lte', pci: number, earfcn: number, band?: string) => void
+  onBookmark: (type: 'nr' | 'lte', band: string, pci: number, earfcn: number, rsrp?: number) => void
+}) {
   const { lte_carriers, nr_carriers } = signal
   if (lte_carriers.length === 0 && nr_carriers.length === 0) return null
 
@@ -85,9 +94,14 @@ function ServingCells({ signal, onLock }: { signal: SignalInfo; onLock: (type: '
           <td className="tnum py-1.5 pr-3">{c.rsrp ?? '\u2014'}</td>
           <td className="tnum hidden py-1.5 pr-3 sm:table-cell">{c.sinr ?? '\u2014'}</td>
           <td className="py-1.5 text-right">
-            <Button size="sm" variant="outline" onClick={() => onLock(tech, c.pci, c.earfcn, tech === 'nr' ? bandNum : undefined)}>
-              {t('Lock')}
-            </Button>
+            <div className="inline-flex items-center gap-1">
+              <Button size="sm" variant="ghost" onClick={() => onBookmark(tech, c.band, c.pci, c.earfcn, c.rsrp)}>
+                {t('Bookmark')}
+              </Button>
+              <Button size="sm" variant="outline" onClick={() => onLock(tech, c.pci, c.earfcn, tech === 'nr' ? bandNum : undefined)}>
+                {t('Lock')}
+              </Button>
+            </div>
           </td>
         </tr>
       )
@@ -348,7 +362,27 @@ export default function Locking() {
         </Card>
       )}
 
-      <ServingCells signal={signal} onLock={handleLockCell} />
+      <ServingCells
+        signal={signal}
+        onLock={handleLockCell}
+        onBookmark={async (tech, band, pci, earfcn, rsrp) => {
+          try {
+            await api.cellBookmarkAdd({
+              name: `${band || tech.toUpperCase()} · PCI ${pci}`,
+              tech,
+              band,
+              pci,
+              arfcn: earfcn,
+              rsrp,
+            })
+            toast(t('Cell bookmark saved'), 'ok')
+          } catch (e) {
+            toastError(e, t('Save failed'))
+          }
+        }}
+      />
+
+      <CellBookmarksCard onLock={handleLockCell} />
 
       {capabilities && <div className="grid grid-cols-1 gap-3 lg:grid-cols-2">
         <BandLock

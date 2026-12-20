@@ -1,5 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react'
 import { api } from '../../data/api'
+import { parseWifiCode } from './wifiCode'
+import { readQr } from '../modem/qr'
 import { ApiError } from '../../data/client'
 import { usePoll } from '../../data/poll'
 import { formatBytes, formatDuration } from '../../format'
@@ -138,6 +140,7 @@ function Modal({ title, onClose, children }: { title: string; onClose: () => voi
 
 /** Join, add or edit one network. `saved` is the saved entry being edited, if any. */
 interface Draft {
+  password?: string
   ssid: string
   security: UplinkSecurity
   hidden: boolean
@@ -161,7 +164,7 @@ function NetworkDialog({
 }) {
   const [ssid, setSsid] = useState(draft.ssid)
   const [security, setSecurity] = useState<UplinkSecurity>(draft.security)
-  const [password, setPassword] = useState('')
+  const [password, setPassword] = useState(draft.password ?? '')
   const [hidden, setHidden] = useState(draft.hidden)
   const [avoidDfs, setAvoidDfs] = useState(!!draft.saved?.avoid_dfs)
   const keeps = !!draft.saved?.has_password && draft.saved.security !== 'open' && security !== 'open' && password === ''
@@ -170,7 +173,7 @@ function NetworkDialog({
   const showSsidError = ssid !== '' && !!ssidBad
   const showPasswordError = password !== '' && !!passwordBad
   const ready = !ssidBad && !passwordBad && (canAdd || !!draft.saved)
-  const title = draft.saved ? t('Edit {ssid}', { ssid: draft.saved.ssid }) : draft.scanned ? t('Join {ssid}', { ssid: draft.ssid }) : t('Add a hidden network')
+  const title = draft.saved ? t('Edit {ssid}', { ssid: draft.saved.ssid }) : draft.scanned ? t('Join {ssid}', { ssid: draft.ssid }) : draft.ssid ? t('Join {ssid}', { ssid: draft.ssid }) : t('Add a hidden network')
 
   function submit(connect: boolean) {
     onSave(
@@ -620,6 +623,22 @@ export default function UplinkTab() {
     else setDraft({ ssid: s.ssid, security: s.security ?? 'wpa2', hidden: false, scanned: true })
   }
 
+  async function importCode(file: File) {
+    setBusy(true)
+    try {
+      if (file.size > 12 * 1024 * 1024) throw new Error()
+      const code = parseWifiCode((await readQr(file)) ?? '')
+      if (!code || ssidProblem(code.ssid) || passwordProblem(code.security, code.password)) throw new Error()
+      const saved = status.networks.find((n) => n.ssid === code.ssid)
+      if (saved && !(await confirm({ title: t('Replace saved settings for {ssid}?', { ssid: code.ssid }), confirmLabel: t('Review settings') }))) return
+      setDraft({ ...code, saved, scanned: false })
+    } catch {
+      toast(t('Choose a valid Wi-Fi QR image up to 12 MB (WPA, SAE or open).'), 'err')
+    } finally {
+      setBusy(false)
+    }
+  }
+
   async function saveNetwork(edit: UplinkNetworkEdit, connect: boolean) {
     const others = editsOf(status.networks).filter((n) => n.id !== edit.id)
     const index = status.networks.findIndex((n) => n.id === edit.id)
@@ -637,6 +656,17 @@ export default function UplinkTab() {
         <p>{t(RELAY_LIMIT)}</p>
       </div>
       <StatusCard status={status} busy={busy} onToggle={(on) => void toggle(on)} onLogin={(on) => void login(on)} />
+      <Card title={t('Import Wi-Fi QR')}>
+        <p className="mb-3 text-xs text-ink2">{t('Read a photo or screenshot locally. Review the network before saving or connecting.')}</p>
+        <label className="inline-flex cursor-pointer items-center rounded-lg bg-accent/10 px-3 py-2 text-sm font-semibold text-accent focus-within:ring-2">
+          {t('Choose QR image')}
+          <input className="sr-only" type="file" accept="image/*" disabled={busy} onChange={(e) => {
+            const file = e.target.files?.[0]
+            e.target.value = ''
+            if (file) void importCode(file)
+          }} />
+        </label>
+      </Card>
       <SavedCard
         status={status}
         busy={busy}

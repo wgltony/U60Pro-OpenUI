@@ -7,10 +7,11 @@ import home from './home'
 import modem from './modem'
 import network from './network'
 import proxy from './proxy'
+import shield from './shield'
 import signal from './signal'
 import system from './system'
 
 export type Dict = Record<string, string>
 
-export const ZH: Dict = { ...app, ...home, ...signal, ...network, ...proxy, ...modem, ...devui, ...system }
+export const ZH: Dict = { ...app, ...shield, ...home, ...signal, ...network, ...proxy, ...modem, ...devui, ...system }
 export const ZH_MESSAGES: Dict = agent

@@ -188,7 +188,7 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
           foot={
             <div className="flex flex-wrap items-center gap-1.5">
               {signal?.no_sim ? (
-                <span className="font-semibold text-warn">{t('No SIM')}</span>
+                <span className="font-semibold text-warn">{t('SIM not detected')}</span>
               ) : (
                 <span className={`font-semibold ${qualityText(quality)}`}>{qualityLabel(quality)}</span>
               )}
@@ -259,7 +259,7 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
       <Card
         title={t('Quick controls')}
         action={
-          <div className="flex items-center gap-1.5">
+          <div className="flex flex-wrap items-center gap-1.5">
             <Button
               size="sm"
               variant="primary"
@@ -276,6 +276,11 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
             >
               {t('Restore stock UI')}
             </Button>
+            {onNavigate && (
+              <Button size="sm" variant="ghost" onClick={() => onNavigate('devui')}>
+                {t('DevUI settings')}
+              </Button>
+            )}
           </div>
         }
       >
@@ -354,12 +359,6 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
             </Button>
             <Button size="sm" variant="outline" disabled={busy} onClick={() => void run(() => api.dropCaches(), t('Kernel caches dropped'))}>
               {t('Drop caches')}
-            </Button>
-          </Control>
-
-          <Control label={t('Device screen')}>
-            <Button size="sm" variant="outline" onClick={() => onNavigate?.('devui')}>
-              {t('DevUI settings')}
             </Button>
           </Control>
         </div>
@@ -451,10 +450,10 @@ export default function HomePage({ onNavigate }: { onNavigate?: (g: 'uplink' | '
                 <div key={label}>
                   <p className="text-[11px] font-semibold text-ink3">{label}</p>
                   <div className="tnum mt-0.5 flex gap-3 text-[13px] font-medium">
-                    <span className="flex items-center gap-1 text-ok">
+                    <span className="flex items-center gap-1 text-accent">
                       <IDownload size={12} /> {formatBytes(period.rx_bytes)}
                     </span>
-                    <span className="flex items-center gap-1 text-accent">
+                    <span className="flex items-center gap-1 text-warn">
                       <IUpload size={12} /> {formatBytes(period.tx_bytes)}
                     </span>
                   </div>

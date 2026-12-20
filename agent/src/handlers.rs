@@ -442,11 +442,12 @@ pub fn read_radio(source: &Observed<Value>) -> Sample<Value> {
         if let Some(o) = v.as_object_mut() {
             o.insert("service".into(), json!(status));
             o.insert("apn_state".into(), auto["status"].clone());
+            o.insert("mobile_link".into(), auto["link"].clone());
         }
         Ok(v)
     })
 }
-/// `sim undetected` / `modem_sim_undetected`: the tray is empty.
+/// `sim undetected` / `modem_sim_undetected`: undetected does not prove that the tray is empty.
 pub fn sim_absent(sim: &Value) -> bool {
     ["sim_states", "modem_main_state"]
         .iter()

@@ -47,6 +47,21 @@ function ZoneForm({ report, save }: { report: ClockReport; save: (edit: ZoneConf
   </form>
 }
 
+export function ClockSummary({ onManage }: { onManage?: () => void }) {
+  const { data, error } = usePoll('clock', read, 5000)
+  const title = t('Device time & zone')
+  if (!data?.config || !data.location) return error ? <Card title={title}><p className="text-sm text-danger">{tm(error)}</p></Card> : null
+  const { config, state, utc, offset } = data
+  const local = civilTime(utc, offset)
+  return <Card title={title} action={<Chip tone={state === 'verified' && !error ? 'ok' : 'warn'}>{error ? t('Readings stale') : t(states[state])}</Chip>}>
+    <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-surface2 px-4 py-3 text-[13px]">
+      <div className="tnum"><strong className="block text-2xl font-semibold tracking-tight">{local.time}</strong><span className="text-xs text-ink2">{local.date}</span></div>
+      <div className="min-w-0 flex-1 sm:flex-none"><strong className="block break-words text-accent">{config.zone || offsetText(offset)}</strong><span className="text-xs text-ink2">{config.zone && `${offsetText(offset)} · `}{t(sources[config.source])}</span></div>
+      {onManage && <Button size="sm" variant="outline" onClick={onManage}>{t('Manage time & zone')}</Button>}
+    </div>
+  </Card>
+}
+
 export default function ClockCard() {
   const { data, error, mutate, refresh } = usePoll('clock', read, 5000)
   const title = t('Device time & zone')

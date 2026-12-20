@@ -25,14 +25,25 @@ function Plot({ points }: { points: ActiveTraffic['history'] }) {
   if (points.length < 2) return <div className="grid h-20 place-items-center text-xs text-blue-100/70">{t('Waiting for speed samples')}</div>
   const peak = Math.max(50, ...points.flat())
   const x = (i: number) => (60 - points.length + i) * 10
-  const line = (k: number) => points.map((pair, i) => `${x(i)},${76 - 70 * pair[k] / peak}`).join(' ')
-  return <svg className="h-20 w-full overflow-visible" viewBox="0 0 590 80" preserveAspectRatio="none" role="img" aria-label={t('Throughput')}>
-    <defs><linearGradient id="rx-fill" x2="0" y2="1"><stop stopColor="#52a6ff" stopOpacity=".5"/><stop offset="1" stopColor="#52a6ff" stopOpacity=".02"/></linearGradient></defs>
-    {[6, 41, 76].map(y => <path key={y} d={`M0 ${y} H590`} stroke="#cadcff" strokeOpacity=".15" strokeDasharray="4 6" vectorEffect="non-scaling-stroke"/>)}
-    <polygon fill="url(#rx-fill)" points={`${x(0)},76 ${line(0)} 590,76`}/>
-    {['#72baff', '#ffb369'].map((stroke, k) => <polyline key={stroke} fill="none" stroke={stroke} strokeWidth="2.4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" points={line(k)}/>)}
-    {points.at(-1)?.map((v, i) => <circle key={i} cx="590" cy={76 - 70 * v / peak} r="3.4" fill={i ? '#ffc282' : '#99daff'} className="orbit-end"/>)}
-  </svg>
+  const y = (v: number) => 76 - 70 * v / peak
+  const line = (k: number) => points.map((pair, i) => `${x(i)},${y(pair[k])}`).join(' ')
+  const last = points.at(-1)
+  return <div className="relative h-20 w-full">
+    <svg className="h-full w-full overflow-visible" viewBox="0 0 590 80" preserveAspectRatio="none" role="img" aria-label={t('Throughput')}>
+      <defs><linearGradient id="rx-fill" x2="0" y2="1"><stop stopColor="#52a6ff" stopOpacity=".5"/><stop offset="1" stopColor="#52a6ff" stopOpacity=".02"/></linearGradient></defs>
+      {[6, 41, 76].map(g => <path key={g} d={`M0 ${g} H590`} stroke="#cadcff" strokeOpacity=".15" strokeDasharray="4 6" vectorEffect="non-scaling-stroke"/>)}
+      <polygon fill="url(#rx-fill)" points={`${x(0)},76 ${line(0)} 590,76`}/>
+      {['#72baff', '#ffb369'].map((stroke, k) => <polyline key={stroke} fill="none" stroke={stroke} strokeWidth="2.4" vectorEffect="non-scaling-stroke" strokeLinejoin="round" strokeLinecap="round" points={line(k)}/>)}
+    </svg>
+    {last?.map((v, i) => (
+      <span
+        key={i}
+        aria-hidden="true"
+        className="orbit-end pointer-events-none absolute right-0 h-[7px] w-[7px] translate-x-1/2 -translate-y-1/2 rounded-full"
+        style={{ top: `${(y(v) / 80) * 100}%`, backgroundColor: i ? '#ffc282' : '#99daff' }}
+      />
+    ))}
+  </div>
 }
 
 export default function Orbit({ data, error, onSettings, onApn }: { data: HomeData; error: boolean; onSettings?: () => void; onApn?: () => void }) {

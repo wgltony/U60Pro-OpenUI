@@ -24,6 +24,8 @@ pub struct Preferences {
     pub hide_names: bool,
     pub skip_glance: bool,
     pub classic: bool,
+    #[serde(default)]
+    pub sms_preview: bool,
     pub clock_shift_minutes: i16,
 }
 impl Preferences {
@@ -38,6 +40,7 @@ impl Preferences {
             | (u8::from(self.classic) << 4)
             | (u8::from(self.byte_rates) << 5)
             | (u8::from(self.reduce_motion) << 6)
+            | (u8::from(self.sms_preview) << 7)
     }
 }
 fn state() -> &'static Mutex<Preferences> {
@@ -124,6 +127,17 @@ pub fn panel_change(arg: &str) -> String {
     }
     let saved = current();
     format!("SAVED {} {}\n", saved.revision, saved.flags())
+}
+/// Reports whether custom/preset RGB565 frames are active vs built-in Earth glow.
+pub fn wall_status() -> (u16, Value) {
+    let dir = Path::new(FILE).parent().unwrap();
+    let active = |name: &str| {
+        fs::metadata(dir.join(name)).is_ok_and(|m| m.is_file() && m.len() == (320 * 480 * 2) as u64)
+    };
+    (
+        200,
+        json!({"ok":true,"data":{"home":active("home.rgb565"),"wake":active("wake.rgb565")}}),
+    )
 }
 /// A single reset byte or exactly one little-endian RGB565 frame. Fixed destinations only.
 pub fn wall(wake: bool, body: &[u8]) -> (u16, Value) {

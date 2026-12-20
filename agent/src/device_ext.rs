@@ -178,6 +178,7 @@ pub fn charge_control_get(state: &AppState) -> (u16, Value) {
     let charger_available = charging_stopped.is_some();
 
     let (limit_enabled, limit_pct, hysteresis, manual_override) = state.charge_limit.get();
+    let (thermal_protect, thermal_throttled, top_up) = state.charge_limit.get_extra();
 
     (
         200,
@@ -194,6 +195,9 @@ pub fn charge_control_get(state: &AppState) -> (u16, Value) {
                 "charge_limit": limit_pct,
                 "hysteresis": hysteresis,
                 "manual_override": manual_override,
+                "thermal_protect": thermal_protect,
+                "thermal_throttled": thermal_throttled,
+                "top_up": top_up,
                 "last_error": state.charge_limit.last_error(),
             }
         }),

@@ -135,4 +135,15 @@ export default {
   '(empty)': '（空）',
   '(none)': '（无）',
   '(unknown)': '（未知）',
+
+  // Cell bookmarks & neighbor quick-lock
+  'Neighbor scan completed': '邻区扫描完成',
+  'Bookmark removed': '小区收藏已删除',
+  'Cell bookmark saved': '小区收藏已保存',
+  'Cell bookmarks & neighbor quick-lock': '小区收藏夹与邻区一键锁定',
+  'Save good serving or neighbor cells with a label so you can lock back to them in one click without typing PCI or ARFCN.': '将优质服务小区或邻区命名收藏，下次一键锁定回切，无需手工填写 PCI 或频点。',
+  'No saved cell bookmarks yet. Save any serving cell above or scan neighbors.': '暂无收藏的小区。可从上方服务小区直接收藏，或扫描附近邻区。',
+  'Detected neighbors': '扫描到的邻区',
+  'Bookmark name': '收藏名称',
+  'Bookmark': '收藏',
 } satisfies Dict

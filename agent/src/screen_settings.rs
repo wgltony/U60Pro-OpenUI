@@ -363,6 +363,41 @@ pub fn update(body: &[u8]) -> (u16, Value) {
 pub fn set_language(body: &[u8]) -> (u16, Value) {
     save(prepare_language, body)
 }
+/// Adjust display brightness directly from the touchscreen without exposing menu,
+/// shortcut or startup policies. Rejects stale revisions and out-of-range values.
+fn prepare_brightness(old: &Settings, arg: &str) -> Result<Settings, &'static str> {
+    let (rev, level) = arg.split_once(' ').ok_or("ERR invalid\n")?;
+    let rev = rev.parse::<u64>().map_err(|_| "ERR invalid\n")?;
+    let level = level.parse::<u16>().map_err(|_| "ERR invalid\n")?;
+    if !(20..=255).contains(&level) {
+        return Err("ERR invalid\n");
+    }
+    if rev != old.revision {
+        return Err("ERR changed\n");
+    }
+    if level == old.brightness {
+        return Ok(old.clone());
+    }
+    Ok(Settings {
+        revision: next_revision(old).map_err(|_| "ERR changed\n")?,
+        brightness: level,
+        ..old.clone()
+    })
+}
+pub fn panel_brightness(arg: &str) -> String {
+    let mut saved = state().lock().unwrap();
+    let next = match prepare_brightness(&saved, arg) {
+        Ok(v) => v,
+        Err(e) => return e.into(),
+    };
+    if next.revision != saved.revision {
+        if persist(&next).is_err() {
+            return "ERR save\n".into();
+        }
+        *saved = next;
+    }
+    format!("BRIGHT {} {}\n", saved.revision, saved.brightness)
+}
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -639,6 +674,22 @@ mod tests {
                 .unwrap_err()
                 .0,
             400
+        );
+        let br = prepare_brightness(&old, "1 204").unwrap();
+        assert_eq!((br.revision, br.brightness), (2, 204));
+        let same = prepare_brightness(&old, "1 128").unwrap();
+        assert_eq!((same.revision, same.brightness), (1, 128));
+        assert_eq!(
+            prepare_brightness(&old, "2 204").unwrap_err(),
+            "ERR changed\n"
+        );
+        assert_eq!(
+            prepare_brightness(&old, "1 19").unwrap_err(),
+            "ERR invalid\n"
+        );
+        assert_eq!(
+            prepare_brightness(&old, "1 256").unwrap_err(),
+            "ERR invalid\n"
         );
     }
 }

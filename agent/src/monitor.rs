@@ -15,7 +15,12 @@ use std::{
 };
 mod caps;
 mod controls;
-pub use controls::action;
+pub use controls::{action, run_speed, switch_hardware};
+pub fn hardware_flags() -> (Option<bool>, Option<bool>) {
+    let m = state().lock().unwrap();
+    let h = &m.stats.hardware;
+    (h["power"].as_bool(), h["nfc"].as_bool())
+}
 const FILE: &str = "/data/local/tmp/openui-monitor.json";
 const HISTORY: &str = "/data/local/tmp/openui-days.json";
 type Response = (u16, Value);

@@ -28,21 +28,22 @@ struct Attempts {
     until: Option<Instant>,
 }
 impl Attempts {
-    fn check(&mut self, now: Instant, verify: impl FnOnce() -> bool) -> &'static str {
-        if self.until.is_some_and(|end| now < end) {
-            return "WAIT\n";
+    fn check(&mut self, now: Instant, verify: impl FnOnce() -> bool) -> String {
+        if let Some(end) = self.until.filter(|&end| now < end) {
+            let secs = end.saturating_duration_since(now).as_secs().clamp(1, 30);
+            return format!("WAIT {secs}\n");
         }
         if verify() {
             *self = Self::default();
-            return "OPEN\n";
+            return "OPEN\n".into();
         }
         self.count += 1;
         if self.count == 5 {
             self.count = 0;
             self.until = Some(now + Duration::from_secs(30));
-            return "WAIT\n";
+            return "WAIT 30\n".into();
         }
-        "DENIED\n"
+        "DENIED\n".into()
     }
 }
 static ATTEMPTS: Mutex<Attempts> = Mutex::new(Attempts {
@@ -50,13 +51,9 @@ static ATTEMPTS: Mutex<Attempts> = Mutex::new(Attempts {
     until: None,
 });
 pub fn unlock(pin: &str) -> String {
-    ATTEMPTS
-        .lock()
-        .unwrap()
-        .check(Instant::now(), || {
-            fs::read(LOCK).is_ok_and(|v| matches(&v, pin))
-        })
-        .into()
+    ATTEMPTS.lock().unwrap().check(Instant::now(), || {
+        fs::read(LOCK).is_ok_and(|v| matches(&v, pin))
+    })
 }
 pub fn status() -> (u16, Value) {
     let enabled = match fs::metadata(LOCK) {
@@ -111,8 +108,11 @@ mod tests {
         for _ in 0..4 {
             assert_eq!(a.check(now, || false), "DENIED\n");
         }
-        assert_eq!(a.check(now, || false), "WAIT\n");
-        assert_eq!(a.check(now, || panic!()), "WAIT\n");
+        assert_eq!(a.check(now, || false), "WAIT 30\n");
+        assert_eq!(
+            a.check(now + Duration::from_secs(5), || panic!()),
+            "WAIT 25\n"
+        );
         assert_eq!(
             a.check(now + Duration::from_secs(31), || matches(&v, "012345")),
             "OPEN\n"

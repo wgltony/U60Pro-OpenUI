@@ -11,6 +11,7 @@ const ID1: &str = "8900000000000000001";
 const ID2: &str = "8900000000000000002";
 struct Radio {
     sim: Value,
+    network: Value,
     rows: Vec<Value>,
     auto: Vec<Value>,
     manual: bool,
@@ -22,6 +23,7 @@ impl Default for Radio {
     fn default() -> Self {
         Self {
             sim: sim(ID1, "311480"),
+            network: json!({"network_type":"LTE","rmcc":311}),
             rows: vec![
                 row("manu1", "fast.t-mobile.com", true),
                 row("manu2", "vzwinternet", false),
@@ -45,6 +47,7 @@ pub(super) mod ubus {
             let args: Value = serde_json::from_str(args.unwrap()).unwrap();
             Ok(match method {
                 "get_sim_info" => r.sim.clone(),
+                "nwinfo_get_netinfo" => r.network.clone(),
                 "get_wwaniface" => {
                     json!({"cid":1,"enable":u8::from(r.enabled),"connect_status":r.link})
                 }
@@ -117,6 +120,23 @@ fn swaps_learn_and_restore_without_interrupting_data() {
     edit(|r| r.link = "disconnected");
     assert_eq!(ticks(&mut s, 32), "offline");
     assert_eq!(edit(|r| r.changes), 3);
+}
+#[test]
+fn emergency_camping_never_switches_apns() {
+    let mut s = init();
+    edit(|r| r.sim = json!({"sim_states":"sim undetected"}));
+    assert_eq!(ticks(&mut s, 6), "waiting");
+    edit(|r| {
+        r.sim = sim(ID1, "311480");
+        r.network = json!({"network_type":"LIMITED_SERVICE_SA","rmcc":311});
+    });
+    assert_eq!(ticks(&mut s, 8), "registration");
+    edit(|r| r.network = json!({"network_type":"LTE","rmcc":0}));
+    assert_eq!(ticks(&mut s, 4), "registration");
+    assert_eq!(edit(|r| r.changes), 0);
+    edit(|r| r.network = json!({"network_type":"LTE","rmcc":"311"}));
+    assert_eq!(ticks(&mut s, 4), "verifying");
+    assert_eq!(edit(|r| r.changes), 1);
 }
 #[test]
 fn no_guessing_or_redial_loop() {

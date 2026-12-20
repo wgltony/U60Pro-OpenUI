@@ -62,9 +62,9 @@ export type Quality = 'excellent' | 'good' | 'fair' | 'poor' | 'unknown'
 
 export function rsrpQuality(rsrp?: number): Quality {
   if (rsrp == null) return 'unknown'
-  if (rsrp > -80) return 'excellent'
-  if (rsrp > -90) return 'good'
-  if (rsrp > -100) return 'fair'
+  if (rsrp >= -85) return 'excellent'
+  if (rsrp >= -95) return 'good'
+  if (rsrp >= -105) return 'fair'
   return 'poor'
 }
 

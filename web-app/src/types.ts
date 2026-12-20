@@ -19,6 +19,8 @@ export interface CarrierComponent {
 export interface SignalInfo {
   service?: string
   apn_state?: string
+  sim_status?: string
+  mobile_link?: string
   type?: string
   carrier?: string
   signal_bars?: number
@@ -203,6 +205,7 @@ export interface MemInfo {
 }
 
 export interface WifiBand {
+  active?: boolean
   ssid?: string
   enabled: boolean
   channel?: number
@@ -317,6 +320,9 @@ export interface ChargeControlState {
   charge_limit: number
   hysteresis: number
   manual_override: boolean
+  thermal_protect?: boolean
+  thermal_throttled?: boolean
+  top_up?: boolean
 }
 
 export interface ApnProfile {
@@ -455,7 +461,82 @@ export interface EarthSettings {
   classic: boolean
   byte_rates: boolean
   reduce_motion: boolean
+  sms_preview?: boolean
   clock_shift_minutes: number
+}
+
+export interface AlertEvents {
+  sms: boolean
+  sms_preview: boolean
+  quota: boolean
+  battery_low: boolean
+  overheat: boolean
+  relay_fallback: boolean
+  new_client: boolean
+  watchdog: boolean
+  otg_cutoff: boolean
+}
+
+export interface AlertConfigData {
+  enabled: boolean
+  last_ok: boolean | null
+  last_event?: string | null
+  bark_url: string
+  has_bark_key: boolean
+  webhook_kind: '' | 'json' | 'feishu' | 'wecom' | 'telegram' | 'ntfy'
+  has_webhook_url: boolean
+  has_tg_token: boolean
+  tg_chat_id: string
+  events: AlertEvents
+}
+
+export interface AutomationData {
+  config: {
+    otg_floor_pct: number
+    watchdog_enabled: boolean
+    watchdog_fail_threshold: number
+    watchdog_cooldown_mins: number
+    relay_no_leak: boolean
+    idle_save_mins: number
+    active_profile: 'commute' | 'hotel' | 'eco' | 'desk' | null
+  }
+  status: {
+    watchdog_fails: number
+    watchdog_triggers: number
+    watchdog_last_ts: number
+    relay_mobile_paused: boolean
+    idle_power_saving: boolean
+    idle_zero_secs: number
+    otg_cutoffs: number
+  }
+}
+
+export interface GuestWifiData {
+  broadcasting?: boolean
+  supported: boolean
+  enabled: boolean
+  band_2g: boolean
+  band_5g: boolean
+  ssid: string
+  security: string
+  has_password: boolean
+  isolate: boolean
+  limit_mbps: number
+  duration_mins: number
+  remaining_secs: number
+  clients: number
+}
+
+export interface CellBookmark {
+  id: number
+  name: string
+  tech: 'nr' | 'lte'
+  band: string
+  pci: number
+  arfcn: number
+  rsrp?: number | null
+  note?: string
+  created_at?: number
 }
 export interface ActiveTraffic {
   source: 'c' | 'r' | 'g' | '-'

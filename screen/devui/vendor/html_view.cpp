@@ -89,15 +89,6 @@ static FT_Face    g_fallback;
  * bitmap face it replaced did. */
 static int em_ascent(int size) { return (size * 88 + 50) / 100; }
 static int em_descent(int size) { return (size * 24 + 50) / 100; }
-static FT_GlyphSlot load_glyph(unsigned cp, int size, FT_Int32 flags)
-{
-    FT_Face face = g_face;
-    if (!FT_Get_Char_Index(g_face, cp) && g_fallback && FT_Get_Char_Index(g_fallback, cp)) {
-        face = g_fallback;
-        FT_Set_Pixel_Sizes(face, 0, size);
-    }
-    return FT_Load_Char(face, cp, flags) ? nullptr : face->glyph;
-}
 
 /* One outline face is embedded, so CSS weights are synthesized from it: the outline's
  * edges move out (500-900) or in (100-300, display sizes only) before rasterizing. The
@@ -168,9 +159,6 @@ static const uint8_t *coverage_for(int r, int g, int b)
 }
 
 struct ft_font { int size; int ascent, descent, height; int weight; FT_Pos track; };
-
-/* Pen advance in 26.6 for one glyph of `f`: the hinted advance plus display tracking. */
-static FT_Pos glyph_advance(FT_GlyphSlot gl, FT_Pos track) { return gl->advance.x + track; }
 
 /* UI base dir (for <link> CSS / images) and last-clicked anchor href. */
 static std::string g_ui_dir = "/data/plugins/u60pro-devui/ui";
@@ -291,18 +279,97 @@ static int round_cover(int x, int y, int fx, int fy, int fw, int fh,
     return n;
 }
 
+/* ---- Glyph bitmap LRU cache (128 sets x 4 ways = 512 entries) ----
+ * Avoids re-running FreeType outline emboldening + rasterization on every 1-2s redraw. */
+struct cached_glyph {
+    uint64_t key = 0;
+    uint32_t stamp = 0;
+    int16_t left = 0, top = 0;
+    uint16_t width = 0, rows = 0;
+    FT_Pos advance_x = 0;
+    bool valid = false;
+    bool present = false;
+    std::vector<uint8_t> pixels;
+};
+static constexpr int GC_SETS = 128;
+static constexpr int GC_WAYS = 4;
+static cached_glyph g_gcache[GC_SETS][GC_WAYS];
+static uint32_t g_gcache_tick = 1;
+
+static int weight_bucket(int weight)
+{
+    int i = (weight + 50) / 100;
+    if (i < 1) i = 1;
+    if (i > 9) i = 9;
+    return i * 100;
+}
+
+/* Optical tuning for display figures: large clocks lift ':' to digit midline,
+ * and large decimal figures tighten '.' so "86.4" and "45.74" sit compactly. */
+static int colon_lift(unsigned cp, int size)
+{
+    return (cp == ':' && size >= 36) ? (size * 7 + 50) / 100 : 0;
+}
+static FT_Pos dot_tighten(unsigned cp, int size)
+{
+    return (cp == '.' && size >= 22) ? -(FT_Pos)size * 64 * 5 / 100 : 0;
+}
+static int dot_shift_x(unsigned cp, int size)
+{
+    return (cp == '.' && size >= 22) ? -(size * 2 + 50) / 100 : 0;
+}
+
+static const cached_glyph *get_cached_glyph(unsigned cp, int size, int weight)
+{
+    if (!g_face || size <= 0) return nullptr;
+    int wb = weight_bucket(weight);
+    uint64_t key = ((uint64_t)cp) | ((uint64_t)(uint16_t)size << 32) | ((uint64_t)(uint16_t)wb << 48);
+    uint32_t h = (uint32_t)((cp * 2654435761u) ^ ((uint32_t)size * 40503u) ^ ((uint32_t)wb * 17u));
+    cached_glyph *set = g_gcache[h & (GC_SETS - 1)];
+    cached_glyph *victim = &set[0];
+    for (int w = 0; w < GC_WAYS; w++) {
+        if (set[w].valid && set[w].key == key) {
+            set[w].stamp = ++g_gcache_tick;
+            return set[w].present ? &set[w] : nullptr;
+        }
+        if (!set[w].valid || set[w].stamp < victim->stamp) victim = &set[w];
+    }
+    FT_Set_Pixel_Sizes(g_face, 0, size);
+    FT_GlyphSlot gl = render_glyph(cp, size, wb);
+    victim->key = key;
+    victim->stamp = ++g_gcache_tick;
+    victim->valid = true;
+    if (!gl) {
+        victim->present = false;
+        victim->pixels.clear();
+        return nullptr;
+    }
+    victim->present = true;
+    victim->left = (int16_t)gl->bitmap_left;
+    victim->top = (int16_t)gl->bitmap_top;
+    victim->width = (uint16_t)gl->bitmap.width;
+    victim->rows = (uint16_t)gl->bitmap.rows;
+    victim->advance_x = gl->advance.x;
+    size_t sz = (size_t)victim->width * (size_t)victim->rows;
+    victim->pixels.resize(sz);
+    for (int row = 0; row < (int)victim->rows; row++) {
+        memcpy(&victim->pixels[(size_t)row * victim->width],
+               gl->bitmap.buffer + row * gl->bitmap.pitch, victim->width);
+    }
+    return victim;
+}
+
 /* Width of a run in whole pixels: regular advances, which every weight shares, plus the
  * display tracking of `size`. Layout, shortening and drawing all use this sum. */
 static int text_px(const char *text, int size)
 {
     if (!g_face || !text) return 0;
-    FT_Set_Pixel_Sizes(g_face, 0, size);
     FT_Pos pen = 0, track = tracking(size);
     int n = 0;
     for (const char *s = text; *s; ) {
         unsigned cp = utf8_next(s);
-        FT_GlyphSlot gl = load_glyph(cp, size, FT_LOAD_DEFAULT);
-        if (gl) { pen += glyph_advance(gl, track); n++; }
+        const cached_glyph *gl = get_cached_glyph(cp, size, 400);
+        if (gl) { pen += gl->advance_x + track + dot_tighten(cp, size); n++; }
     }
     /* No tracking after the last glyph: it would only shave its right bearing. */
     if (n) pen -= track;
@@ -314,26 +381,26 @@ static void draw_run(const char *text, int size, int weight, int x, int base,
                      int r, int g, int b, int alpha, int cx0, int cy0, int cx1, int cy1)
 {
     if (!g_face || !text) return;
-    FT_Set_Pixel_Sizes(g_face, 0, size);
     const uint8_t *cov = coverage_for(r, g, b);
     FT_Pos pen = (FT_Pos)x << 6, track = tracking(size);
     for (const char *s = text; *s; ) {
         unsigned cp = utf8_next(s);
-        FT_GlyphSlot gl = render_glyph(cp, size, weight);
+        const cached_glyph *gl = get_cached_glyph(cp, size, weight);
         if (!gl) continue;
-        FT_Bitmap &bm = gl->bitmap;
-        int ox = (int)((pen + 32) >> 6) + gl->bitmap_left, oy = base - gl->bitmap_top;
-        for (int row = 0; row < (int)bm.rows; row++) {
+        int ox = (int)((pen + 32) >> 6) + gl->left + dot_shift_x(cp, size);
+        int oy = base - gl->top - colon_lift(cp, size);
+        for (int row = 0; row < (int)gl->rows; row++) {
             int yy = oy + row;
             if (yy < cy0 || yy >= cy1) continue;
-            for (int col = 0; col < (int)bm.width; col++) {
+            const uint8_t *src = &gl->pixels[(size_t)row * gl->width];
+            for (int col = 0; col < (int)gl->width; col++) {
                 int xx = ox + col;
                 if (xx < cx0 || xx >= cx1) continue;
-                int a = bm.buffer[row * bm.pitch + col];
+                int a = src[col];
                 if (a) put_px(xx, yy, r, g, b, cov[a] * alpha / 255);
             }
         }
-        pen += glyph_advance(gl, track);
+        pen += gl->advance_x + track + dot_tighten(cp, size);
     }
 }
 
@@ -609,6 +676,14 @@ extern "C" void html_view_target_begin(uint16_t *buf, int scroll)
     g_fb = buf; g_pitch_px = g_w; g_rotate = 0; g_scroll_y = scroll < 0 ? 0 : scroll;
 }
 
+/* Use a landscape viewport or a pitch-aligned back buffer without replacing
+ * the shared FreeType context. target_end restores all portrait dimensions. */
+extern "C" void html_view_target_sized(uint16_t *buf, int w, int h, int pitch)
+{
+    html_view_target_begin(buf, 0);
+    g_w = w; g_h = h; g_pitch_px = pitch;
+}
+
 extern "C" void html_view_target_end(void)
 {
     if (!g_saved_fb) return;
@@ -647,6 +722,20 @@ extern "C" void html_view_fill_rect(int x, int y, int w, int h, int r, int g, in
     for (int yy = y; yy < y + h; yy++)
         for (int xx = x; xx < x + w; xx++)
             put_px(xx, yy, r, g, b, a);
+}
+
+/* Vertical alpha gradient scrim (used behind top status bar and bottom pager over bright wallpapers). */
+extern "C" void html_view_fill_vgrad(int x, int y, int w, int h, int r, int g, int b, int a0, int a1)
+{
+    if (w <= 0 || h <= 0) return;
+    int denom = h > 1 ? h - 1 : 1;
+    for (int i = 0; i < h; i++) {
+        int a = a0 + (a1 - a0) * i / denom;
+        if (a <= 0) continue;
+        if (a > 255) a = 255;
+        int yy = y + i;
+        for (int xx = x; xx < x + w; xx++) put_px(xx, yy, r, g, b, a);
+    }
 }
 
 /* Fill an arbitrary (possibly concave) polygon via scanline parity. Used by the
@@ -699,19 +788,18 @@ extern "C" void html_view_text_bounds_px(const char *text, int size, int weight,
     if (x1) *x1 = 0;
     if (y1) *y1 = 0;
     if (!g_face || !text) return;
-    FT_Set_Pixel_Sizes(g_face, 0, size);
     int ascent = em_ascent(size);
     int minx = 0, miny = 0, maxx = 0, maxy = 0, seen = 0;
     FT_Pos pen26 = 0, track = tracking(size);
     for (const char *s = text; *s; ) {
         unsigned cp = utf8_next(s);
-        FT_GlyphSlot gl = render_glyph(cp, size, weight);
+        const cached_glyph *gl = get_cached_glyph(cp, size, weight);
         if (!gl) continue;
         int pen = (int)((pen26 + 32) >> 6);
-        int gx0 = pen + gl->bitmap_left;
-        int gy0 = ascent - gl->bitmap_top;
-        int gx1 = gx0 + (int)gl->bitmap.width;
-        int gy1 = gy0 + (int)gl->bitmap.rows;
+        int gx0 = pen + gl->left + dot_shift_x(cp, size);
+        int gy0 = ascent - gl->top - colon_lift(cp, size);
+        int gx1 = gx0 + (int)gl->width;
+        int gy1 = gy0 + (int)gl->rows;
         if (!seen) {
             minx = gx0; miny = gy0; maxx = gx1; maxy = gy1; seen = 1;
         } else {
@@ -720,7 +808,7 @@ extern "C" void html_view_text_bounds_px(const char *text, int size, int weight,
             if (gx1 > maxx) maxx = gx1;
             if (gy1 > maxy) maxy = gy1;
         }
-        pen26 += glyph_advance(gl, track);
+        pen26 += gl->advance_x + track + dot_tighten(cp, size);
     }
     if (!seen) return;
     if (x0) *x0 = minx;
@@ -739,20 +827,19 @@ extern "C" void html_view_draw_text_contrast_px(int x, int y, const char *text, 
                                                 int dr, int dg, int db, int lr, int lg, int lb, int a)
 {
     if (!g_face || !text) return;
-    FT_Set_Pixel_Sizes(g_face, 0, size);
     int ascent = em_ascent(size);
     int base = y + ascent;
     FT_Pos pen26 = (FT_Pos)x << 6, track = tracking(size);
     for (const char *s = text; *s; ) {
         unsigned cp = utf8_next(s);
-        FT_GlyphSlot gl = render_glyph(cp, size, bold ? 700 : 400);
+        const cached_glyph *gl = get_cached_glyph(cp, size, bold ? 700 : 400);
         if (!gl) continue;
-        FT_Bitmap &bm = gl->bitmap;
         {
-            int ox = (int)((pen26 + 32) >> 6) + gl->bitmap_left, oy = base - gl->bitmap_top;
-            for (int row = 0; row < (int)bm.rows; row++)
-                for (int col = 0; col < (int)bm.width; col++) {
-                    int aa = bm.buffer[row * bm.pitch + col];
+            int ox = (int)((pen26 + 32) >> 6) + gl->left + dot_shift_x(cp, size);
+            int oy = base - gl->top - colon_lift(cp, size);
+            for (int row = 0; row < (int)gl->rows; row++)
+                for (int col = 0; col < (int)gl->width; col++) {
+                    int aa = gl->pixels[(size_t)row * gl->width + col];
                     if (!aa) continue;
                     uint16_t bg = get_px565(ox + col, oy + row);
                     int br = ((bg >> 11) & 0x1F) * 255 / 31;
@@ -765,7 +852,7 @@ extern "C" void html_view_draw_text_contrast_px(int x, int y, const char *text, 
                     put_px(ox + col, oy + row, r, g, b, coverage_for(r, g, b)[aa] * a / 255);
                 }
         }
-        pen26 += glyph_advance(gl, track);
+        pen26 += gl->advance_x + track + dot_tighten(cp, size);
     }
 }
 

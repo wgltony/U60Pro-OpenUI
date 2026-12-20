@@ -128,6 +128,26 @@ pub enum Tool {
     KillBloat,
     /// Drop Linux pagecache/dentries/inodes (`sync` + `/proc/sys/vm/drop_caches`).
     DropCaches,
+    /// Toggle USB OTG reverse charging (`powerbank`).
+    Otg { enabled: bool },
+    /// Toggle NFC one-tap Wi-Fi sharing.
+    Nfc { enabled: bool },
+    Shield {
+        revision: u64,
+        action: crate::shield::PanelAction,
+    },
+    /// Toggle isolated Guest Wi-Fi.
+    GuestWifi { enabled: bool },
+    /// One-time charge top-up to 100%.
+    TopUp { enabled: bool },
+    /// Battery thermal charge protection toggle.
+    ThermalProtect { enabled: bool },
+    /// Force cellular data reconnect.
+    Reconnect,
+    /// Run a 5 MB Cloudflare download speed test + TTFB.
+    SpeedTest,
+    /// Apply a named scene profile (`commute` | `hotel` | `eco` | `desk`).
+    Profile { name: String },
 }
 
 /// eSIM work from the panel. Profiles come back as indices into the card view of
@@ -571,6 +591,20 @@ pub fn parse(line: &str) -> Result<Request, &'static str> {
             enabled: *value == "on",
         }),
         ["tool", "stock_ui"] => job(Job::Tool(Tool::StockUi)),
+        ["tool", "shield", rev, op] => {
+            use crate::shield::PanelAction::*;
+            let action = match *op {
+                "on" => Enable,
+                "off" => Disable,
+                "pause" => Pause,
+                "resume" => Resume,
+                _ => return Err("Invalid DNS action"),
+            };
+            job(Job::Tool(Tool::Shield {
+                revision: revision(rev)?,
+                action,
+            }))
+        }
         ["tool", "wifi_toggle", band @ ("2g" | "5g"), value @ ("0" | "1")] => {
             job(Job::Tool(Tool::WifiToggle {
                 band: (*band).into(),
@@ -627,6 +661,28 @@ pub fn parse(line: &str) -> Result<Request, &'static str> {
         }
         ["tool", "kill_bloat"] => job(Job::Tool(Tool::KillBloat)),
         ["tool", "drop_caches"] => job(Job::Tool(Tool::DropCaches)),
+        ["tool", "otg", value @ ("0" | "1")] => job(Job::Tool(Tool::Otg {
+            enabled: *value == "1",
+        })),
+        ["tool", "nfc", value @ ("0" | "1")] => job(Job::Tool(Tool::Nfc {
+            enabled: *value == "1",
+        })),
+        ["tool", "guest", value @ ("0" | "1")] => job(Job::Tool(Tool::GuestWifi {
+            enabled: *value == "1",
+        })),
+        ["tool", "topup", value @ ("0" | "1")] => job(Job::Tool(Tool::TopUp {
+            enabled: *value == "1",
+        })),
+        ["tool", "thermal", value @ ("0" | "1")] => job(Job::Tool(Tool::ThermalProtect {
+            enabled: *value == "1",
+        })),
+        ["tool", "reconnect"] => job(Job::Tool(Tool::Reconnect)),
+        ["tool", "speedtest"] => job(Job::Tool(Tool::SpeedTest)),
+        ["tool", "profile", name @ ("commute" | "hotel" | "eco" | "desk")] => {
+            job(Job::Tool(Tool::Profile {
+                name: (*name).into(),
+            }))
+        }
         [_, _, _, _] | [_, _, _] | [_, _] | [_] => Err("Unsupported action"),
         _ => Err("Invalid action"),
     }
@@ -1048,7 +1104,8 @@ pub fn speed_record(step: u32, points: &[(u32, u32)]) -> String {
 }
 
 /// j v1 carries a civil date for gmtime_r and a matching HH:MM. Billing stays UTC.
-pub fn traffic_record(t: &crate::system::ActiveTraffic, epoch: u64) -> String {
+/// status() appends the live shield fields after reading the job result.
+pub fn traffic_prefix(t: &crate::system::ActiveTraffic, epoch: u64) -> String {
     let n = |v: Option<u64>| v.map_or_else(|| "-".into(), |x| x.to_string());
     let p = crate::orbit::current();
     let local = crate::clock_sync::local_epoch(epoch);
@@ -1057,7 +1114,7 @@ pub fn traffic_record(t: &crate::system::ActiveTraffic, epoch: u64) -> String {
         |t| format!("{:02}:{:02}", t / 3600 % 24, t / 60 % 60),
     );
     format!(
-        "j\t1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        "j\t1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t",
         t.source,
         n(t.down_kbps.map(u64::from)),
         n(t.up_kbps.map(u64::from)),
@@ -2032,6 +2089,21 @@ mod tests {
             Err(e) => Err(e),
         };
         assert_eq!(tool("tool stock_ui"), Ok(Tool::StockUi));
+        assert_eq!(
+            tool("tool shield 0 on"),
+            Ok(Tool::Shield {
+                revision: 0,
+                action: crate::shield::PanelAction::Enable
+            })
+        );
+        for invalid in [
+            "tool shield on",
+            "tool shield -1 off",
+            "tool shield 1 clear",
+            "tool shield 1 pause 5",
+        ] {
+            assert!(tool(invalid).is_err());
+        }
         assert_eq!(
             tool("tool wifi_toggle 5g 1"),
             Ok(Tool::WifiToggle {

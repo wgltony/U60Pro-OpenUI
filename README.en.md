@@ -25,19 +25,20 @@ listed under [Acknowledgements](#acknowledgements).
 > turns off firmware auto-update and changes the device's startup script. Read the
 > [safety notes](docs/SAFETY.md) first.
 
-## v1.3.0 · Aurora / Earth
+## v1.4.0 · Prism / DNS Shield
 
-[Download](https://github.com/wgltony/U60Pro-OpenUI/releases/tag/v1.3.0) · [Features & boundaries](docs/FEATURES-1.3.md) · [☕ Buy me a coffee · PayPal](https://paypal.me/wgltony)
+[Download v1.4.0](https://github.com/wgltony/U60Pro-OpenUI/releases/tag/v1.4.0) · [Release notes & limits](docs/releases/v1.4.0.md) · [☕ Buy me a coffee · PayPal](https://paypal.me/wgltony)
 
-- **Native redesign**: crisp Earth composition, glow cards, wake summary and swipe dashboards; midnight/reduced-motion/classic modes, custom wallpapers and a separate DevUI PIN.
-- **Quick QR access**: local Wi-Fi join codes on screen and web; management/SMS/APN links still require login. Codes hide automatically; passwords never go to a QR service.
-- **SMS & monitoring**: send/read/reply/delete SMS, optional Bark unread-count alerts, seven-day usage, signal history, client rankings, optional caps and daily schedules.
-- **Connection clarity**: source-isolated mobile/relay throughput, SIM-aware APN learning, real service state, signal placement A/B and explicitly confirmed diagnostics.
-- **Time & zones**: verified UTC, carrier/current-uplink IP zone detection, city/DST or fixed offsets; schedules retain their saved zone when traveling.
+![Wake screen, speed gauges, hotspot and control center, synthetic data](docs/images/readme/en/prism.png)
 
-No added DNS ad blocker. Personal Tailscale identities, Clash subscriptions, Wi-Fi secrets and router backups are excluded from source and release assets. Automatic IP-zone lookup and optional Bark contact external services; read the [privacy and feature limits](docs/FEATURES-1.3.md).
+- **Touchscreen**: six destinations, dual speed gauges, 60-second trends, landscape desk view, selectable home screen, colors and digit styles.
+- **DNS Shield**: off by default. Toggle or pause for five minutes on the device. Use the dashboard for exceptions, local rule checks, per-path counters, downloads and offline imports of HaGeZi Light, Normal, Pro, Pro++ or Ultimate. Encrypted DNS and same-domain ads can bypass filtering.
+- **Hotspot & relay**: timed guest access, optional isolation and rate limits, join codes and local browser decoding of Wi-Fi QR images for relay setup.
+- **Cellular & controls**: distinguish missing SIM, registration and data-session problems. Save cell bookmarks, set up automation and create encrypted backups of selected settings.
 
-![Aurora / Earth: wake, home, cellular and system dashboards, synthetic data](docs/images/readme/en/earth-overview.png)
+SMS previews and external alerts are independent. Enabling code or excerpt forwarding shares sensitive content with your selected provider. Personal Tailscale identities, Clash subscriptions, Wi-Fi secrets, device backups and downloaded HaGeZi lists are excluded from this release.
+
+![DNS Shield dashboard with synthetic data](docs/images/readme/en/web-shield.png)
 
 ## One-command install
 
@@ -141,7 +142,7 @@ the touchscreen preview build); none show a real device.
 - **Development IMEI / NV transactions** (source install, explicit `--with-imei`):
   shared web-signal and DevUI-signal checks, preview, second confirmation, private
   backups, restoration and post-boot verification. **Not verified on a real modem;
-  the IMEI/NV helper is excluded from standard v1.3.0 assets.** Not a generic NV editor; see [limits and workflow](docs/IMEI.md).
+  the IMEI/NV helper is excluded from standard v1.4.0 assets.** Not a generic NV editor; see [limits and workflow](docs/IMEI.md).
 - **eSIM**: manage the profiles on a removable eUICC card (9eSIM, 5ber, eSTK.me and
   similar), as EasyEUICC does on Android: switch, rename, delete, download from an
   activation code or a QR image and handle notifications on the web page; switch on the

@@ -44,6 +44,8 @@ static FRESH: AtomicU64 = AtomicU64::new(0);
 static FAILURE: Mutex<(u64, String)> = Mutex::new((0, String::new()));
 static PARTS: Mutex<Parts> = Mutex::new(Parts::new());
 static CLIENTS: Mutex<Vec<Value>> = Mutex::new(Vec::new());
+/// Latest touchscreen speed test result: (mbps_x10, ttfb_ms, monotonic_secs).
+static LAST_SPEED: Mutex<(u32, u32, u64)> = Mutex::new((0, 0, 0));
 static APP_STATE: std::sync::OnceLock<Arc<AppState>> = std::sync::OnceLock::new();
 static PROXIES: Mutex<Proxies> = Mutex::new(Proxies {
     at: 0,
@@ -430,7 +432,7 @@ fn refresh_system(state: &AppState) {
     );
     let traffic = state.speed.active();
     let g_line = ipc::speed_record(system::HISTORY_STEP, &traffic.history);
-    let live = ipc::traffic_record(&traffic, crate::clock_sync::utc().unwrap_or(0));
+    let live = ipc::traffic_prefix(&traffic, crate::clock_sync::utc().unwrap_or(0));
     PARTS.lock().unwrap().system = o_line + &g_line + &live;
     if !toolbox_wanted() {
         let mut parts = PARTS.lock().unwrap();
@@ -530,7 +532,7 @@ fn refresh_toolbox(state: &AppState, force: bool) {
     let wireless = crate::ubus::uci_show("wireless");
     let radio_on = |radio: &str| {
         let iface = if radio == "wifi0" { "wlan0" } else { "wlan2" };
-        if !std::path::Path::new("/sys/class/net").join(iface).exists() {
+        if !crate::wifi::ap_up(iface) {
             return false;
         }
         wireless
@@ -652,12 +654,14 @@ fn refresh_toolbox(state: &AppState, force: bool) {
         .filter(|&ch| ch > 0 && !unavailable)
         .unwrap_or(0);
         h_line.push_str(&format!(
-            "\t{}\t{}\t{}\t{}\t{}\n",
+            "\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
             mono(),
             service,
             sig["apn_state"].as_str().unwrap_or("unknown"),
             channel,
-            primary_width(sig, nr_live, channel).unwrap_or(0)
+            primary_width(sig, nr_live, channel).unwrap_or(0),
+            sig["mobile_link"].as_str().unwrap_or("unknown"),
+            sig["sim_status"].as_str().unwrap_or("unknown")
         ));
     }
     let wifi = {
@@ -739,11 +743,108 @@ fn store_proxies(pass: u64, cache: Cache) {
         p.cache = cache;
     }
 }
+fn extras_record() -> String {
+    let (otg, nfc) = crate::monitor::hardware_flags();
+    let flag = |b: Option<bool>| match b {
+        Some(true) => "1",
+        Some(false) => "0",
+        None => "-",
+    };
+    let (guest_on, guest_rem, _) = crate::guest_wifi::panel_summary();
+    let (chg_flags, batt_rem_mins) = if let Some(st) = APP_STATE.get() {
+        let (tp, tt, tu) = st.charge_limit.get_extra();
+        let cf = u8::from(tp) | (u8::from(tt) << 1) | (u8::from(tu) << 2);
+        let (_, bat_v) = crate::device_ext::device_battery_detail(st);
+        let bd = &bat_v["data"];
+        let charging = bd["status"].as_str() == Some("Charging");
+        let rem_mins: i64 = if charging {
+            bd["time_to_full_secs"]
+                .as_i64()
+                .filter(|&s| s > 0 && s < 600_000)
+                .map(|s| (s + 30) / 60)
+                .unwrap_or(0)
+        } else {
+            bd["time_to_empty_secs"]
+                .as_i64()
+                .filter(|&s| s > 0 && s < 600_000)
+                .map(|s| -((s + 30) / 60))
+                .unwrap_or(0)
+        };
+        (cf, rem_mins)
+    } else {
+        (0, 0)
+    };
+    let (auto_flags, profile) = crate::automation::panel_flags();
+    let otg_floor = crate::automation::current_config().otg_floor_pct;
+    let (mbps_x10, ttfb, sp_at) = *LAST_SPEED.lock().unwrap();
+    let sp_age = if sp_at > 0 {
+        mono().saturating_sub(sp_at).min(9999)
+    } else {
+        9999
+    };
+    format!(
+        "v\t1\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\t{}\n",
+        flag(otg),
+        flag(nfc),
+        u8::from(guest_on),
+        guest_rem,
+        chg_flags,
+        batt_rem_mins,
+        auto_flags,
+        otg_floor,
+        profile,
+        mbps_x10,
+        ttfb,
+        sp_age
+    )
+}
+
+fn sms_peek_reply() -> String {
+    let prefs = crate::orbit::current();
+    if !prefs.sms_preview || prefs.hide_names {
+        return "ERR Disabled\n".into();
+    }
+    let Ok(list) = crate::sms::recent_inbox(3) else {
+        return "ERR Unavailable\n".into();
+    };
+    let mut out = String::new();
+    for m in list {
+        let sender = ipc::text_bytes(&m.number, 31);
+        let otp = m.otp.as_deref().unwrap_or("-");
+        let snippet = ipc::text_bytes(&m.content.replace('\n', " "), 95);
+        out.push_str(&format!(
+            "M\t{}\t{}\t{}\t{}\t{}\n",
+            m.id,
+            u8::from(m.unread),
+            otp,
+            if sender.is_empty() { "-" } else { &sender },
+            if snippet.is_empty() { "-" } else { &snippet },
+        ));
+    }
+    out.push_str(".\n");
+    out
+}
+
+fn sms_read_reply(arg: &str) -> String {
+    let prefs = crate::orbit::current();
+    if !prefs.sms_preview || prefs.hide_names {
+        return "ERR Disabled\n".into();
+    }
+    let Ok(id) = arg.trim().parse::<u64>() else {
+        return "ERR Invalid\n".into();
+    };
+    match crate::sms::mark_read_id(id) {
+        Ok(()) => "OK\n".into(),
+        Err(_) => "ERR Failed\n".into(),
+    }
+}
+
 fn status() -> String {
     // The job result first: records read after it already show a finished job.
     let (done, result) = *RESULT.lock().unwrap();
     let failure = FAILURE.lock().unwrap().clone();
     let mut tail = crate::screen_settings::current().projection();
+    tail.push_str(&extras_record());
     // Cached projection only; the dedicated native-service worker never blocks this socket.
     if let Some(s) = crate::admin_services::snapshot() {
         tail.push_str(&ipc::admin_record(&s));
@@ -764,11 +865,13 @@ fn status() -> String {
     // Read fresh: a saved file and the supervisor's snapshot, no lock held for long.
     let (uplink, relay) = crate::wifi_uplink::screen_view();
     let uplink = uplink.map(|u| ipc::uplink_record(&u)).unwrap_or_default();
+    let shield = crate::shield::panel() + "\n";
     let p = PARTS.lock().unwrap();
     ipc::status(
         &[
             &p.wireguard,
             &p.system,
+            if p.system.is_empty() { "" } else { &shield },
             &p.backend,
             &p.clash,
             &p.core,
@@ -920,6 +1023,59 @@ fn run_tool(t: &Tool) -> (u16, Value) {
         }
         Tool::KillBloat => crate::handlers::system_kill_bloat(state, b"{\"all\":true}"),
         Tool::DropCaches => crate::handlers::system_drop_caches(),
+        Tool::Otg { enabled } => {
+            if crate::monitor::switch_hardware(state, "power", *enabled) {
+                (200, json!({"ok": true}))
+            } else {
+                (503, json!({"ok": false, "error": "OTG switch failed"}))
+            }
+        }
+        Tool::Nfc { enabled } => {
+            if crate::monitor::switch_hardware(state, "nfc", *enabled) {
+                (200, json!({"ok": true}))
+            } else {
+                (503, json!({"ok": false, "error": "NFC switch failed"}))
+            }
+        }
+        Tool::Shield { revision, action } => crate::shield::panel_change(*revision, *action),
+        Tool::GuestWifi { enabled } => match crate::guest_wifi::toggle_panel(*enabled) {
+            Ok(()) => (200, json!({"ok": true})),
+            Err(e) => (503, json!({"ok": false, "error": e})),
+        },
+        Tool::TopUp { enabled } => {
+            crate::device_ext::charge_control_set(state, &body(&json!({"top_up": enabled})))
+        }
+        Tool::ThermalProtect { enabled } => crate::device_ext::charge_control_set(
+            state,
+            &body(&json!({"thermal_protect": enabled})),
+        ),
+        Tool::Reconnect => {
+            if crate::automation::force_cellular_reconnect() {
+                state.radio.invalidate();
+                (200, json!({"ok": true}))
+            } else {
+                (
+                    503,
+                    json!({"ok": false, "error": "Cellular reconnect failed"}),
+                )
+            }
+        }
+        Tool::SpeedTest => match crate::monitor::run_speed() {
+            Ok((mbps, ttfb)) => {
+                let x10 = (mbps * 10.0).round().clamp(0.0, 99999.0) as u32;
+                let ms = ttfb.round().clamp(0.0, 99999.0) as u32;
+                *LAST_SPEED.lock().unwrap() = (x10, ms, mono());
+                (200, json!({"ok": true}))
+            }
+            Err(e) => (503, json!({"ok": false, "error": e})),
+        },
+        Tool::Profile { name } => match crate::automation::apply_profile_named(state, name) {
+            Ok(_) => {
+                state.radio.invalidate();
+                (200, json!({"ok": true}))
+            }
+            Err(e) => (400, json!({"ok": false, "error": e})),
+        },
     }
 }
 fn run(work: &Work) -> (u16, Value) {
@@ -1057,6 +1213,7 @@ fn start_job(job: Job) -> String {
         match &work {
             Work::Wireguard(_) if code == 200 => store_wireguard(&reply["data"], begin_pass()),
             Work::Wireguard(_) | Work::Backend(_) => refresh_wireguard(),
+            Work::Tool(Tool::Shield { .. }) => {} // projected directly in status()
             Work::Tool(_) => {
                 if let Some(state) = APP_STATE.get() {
                     refresh_toolbox(state, true);
@@ -1064,9 +1221,8 @@ fn start_job(job: Job) -> String {
             }
             _ => {}
         }
-        if matches!(work, Work::Admin(_)) {
-            // apply() has already published the verified service snapshot (or omitted
-            // it on unknown outcome). Publish Jdone immediately, not after unrelated
+        if matches!(work, Work::Admin(_) | Work::Tool(Tool::Shield { .. })) {
+            // Both snapshots are read live by status(). Publish Jdone immediately, not after unrelated
             // proxy/diagnostic work which may take many seconds.
             end.result = match code {
                 200 => 0,
@@ -1146,11 +1302,26 @@ fn request(line: &str) -> String {
     {
         return crate::orbit::panel_change(arg);
     }
+    if let Some(arg) = line
+        .strip_prefix("brightness ")
+        .and_then(|s| s.strip_suffix('\n'))
+    {
+        return crate::screen_settings::panel_brightness(arg);
+    }
     if let Some(kind) = line
         .strip_prefix("share ")
         .and_then(|s| s.strip_suffix('\n'))
     {
         return crate::share::reply(kind);
+    }
+    if line == "sms_peek\n" {
+        return sms_peek_reply();
+    }
+    if let Some(id) = line
+        .strip_prefix("sms_read ")
+        .and_then(|s| s.strip_suffix('\n'))
+    {
+        return sms_read_reply(id);
     }
     match ipc::parse(line) {
         Ok(Request::Status) => status(),

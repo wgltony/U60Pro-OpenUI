@@ -21,19 +21,20 @@
 > 只在 `MU5250_HW1.0` + `CN_ZTE_MU5250V1.0.0B31` 上测试过。安装会开启 ADB、关闭固件自动更新，
 > 并改动设备的启动脚本。动手之前请先读 [安全说明](docs/SAFETY.md)（英文）。
 
-## v1.3.0 · Aurora / Earth
+## v1.4.0 · Prism / DNS Shield
 
-[下载新版](https://github.com/wgltony/U60Pro-OpenUI/releases/tag/v1.3.0) · [新增功能与边界](docs/FEATURES-1.3.md) · [☕ Buy me a coffee · PayPal](https://paypal.me/wgltony)
+[下载 v1.4.0](https://github.com/wgltony/U60Pro-OpenUI/releases/tag/v1.4.0) · [更新说明](docs/releases/v1.4.0.md) · [真机使用与验收](docs/B31-ACCEPTANCE.zh.md) · [☕ Buy me a coffee · PayPal](https://paypal.me/wgltony)
 
-- **全新原生屏幕**：清晰地球背景、柔光卡片、唤醒摘要与横滑仪表盘；支持纯黑/减少动效、经典菜单、自选壁纸和独立 DevUI PIN。
-- **随手扫码**：屏幕和网页 Wi-Fi 入网二维码；短信、管理页与 APN 的网页入口仍需登录。二维码限时展示，不上传密码。
-- **短信与监控**：收发/回复/删除短信、可选 Bark 未读数通知、七天用量、信号历史、客户端排行、可选限速和定时开关。
-- **联网更可靠**：蜂窝/中继速率分开计数、SIM 感知 APN 学习、真实服务状态、摆位 A/B 与明确确认的诊断工具。
-- **自动时间与时区**：校验 UTC，结合运营商与当前物理上行的 IP 时区；支持城市/夏令时或固定偏移，定时任务绑定保存的时区。
+![唤醒、双环网速仪、热点与控制中心，均为模拟数据](docs/images/readme/zh/prism.png)
 
-不新增 DNS 广告拦截服务。个人 Tailscale 身份、Clash 订阅、Wi-Fi 密码和设备备份不在仓库或发布附件中。自动 IP 时区和自选 Bark 会访问外部服务，详见[隐私与功能边界](docs/FEATURES-1.3.md)。
+- **小屏**：六栏导航、双环网速仪、60 秒趋势和横屏桌面，可选首页、配色与数字字体。
+- **DNS 广告拦截**：默认关闭。小屏可开关或暂停 5 分钟；网页可设置白名单、测试域名、查看分线路统计，以及下载或离线导入 HaGeZi 的 Light、Normal、Pro、Pro++、Ultimate 五档规则。仅过滤可见的普通 DNS，不能保证拦截加密 DNS 或同域广告。
+- **热点与中继**：访客热点支持计时、隔离、限速与入网码；手机可通过二维码图片添加中继，图片在浏览器本地识别。
+- **蜂窝与管理**：区分 SIM 未识别、未注册和数据会话未建立；新增小区收藏、智能守护和选定配置的加密备份。
 
-![Aurora / Earth：唤醒、首页、蜂窝和系统页，均为模拟数据](docs/images/readme/zh/earth-overview.png)
+短信预览与外部通知独立设置。开启验证码或摘要推送会把敏感内容发给所选服务。个人 Tailscale 身份、Clash 订阅、Wi-Fi 密码、设备备份及下载的 HaGeZi 规则库均不随版本发布。
+
+![DNS 广告拦截网页，模拟数据](docs/images/readme/zh/web-shield.png)
 
 ## 一条命令安装
 
@@ -104,7 +105,7 @@ bash install.sh               # 安装；加 --with-tailscale 同时安装 Tails
   见 [Wi-Fi 中继文档](docs/WIFI-UPLINK.md)。
 - **Wi-Fi 与客户端**：2.4G / 5G 开关、发射功率；查看已连接设备，在网页或触摸屏上拉黑 / 解除拉黑（按设备名识别随机 MAC）。
 - **信号与蜂窝**：载波和小区详情、网络制式、频段与小区锁定、APN、短信、流量统计、TTL（预设值或自定义 1–255）。
-- **开发中的 IMEI / NV 事务**（源码安装显式 `--with-imei`）：网页信号页与 DevUI 信号块共享检查、预览、二次确认、备份、恢复及重启后验证。**未实机验收，v1.3.0 标准附件不含 IMEI/NV helper**；不是任意 NV 编辑器。见[边界与操作说明](docs/IMEI.zh.md)。
+- **开发中的 IMEI / NV 事务**（源码安装显式 `--with-imei`）：网页信号页与 DevUI 信号块共享检查、预览、二次确认、备份、恢复及重启后验证。**未实机验收，v1.4.0 标准附件不含 IMEI/NV helper**；不是任意 NV 编辑器。见[边界与操作说明](docs/IMEI.zh.md)。
 - **eSIM**：管理 SIM 卡槽里可插拔 eUICC 卡（9eSIM、5ber、eSTK.me 等）上的配置文件，功能对标 Android 上的 EasyEUICC：
   网页上切换、重命名、删除，用激活码或二维码图片下载，处理通知；触摸屏上切换。基于 lpac。见 [eSIM 文档](docs/ESIM.md)。
 - **电池与系统**：充电上限、温度和资源监控、清理厂商服务和释放内存、关机和重启。

@@ -86,7 +86,7 @@ fn neighbors() -> Response {
     }
     (200, json!({"ok":true,"data":{"neighbors":cells}}))
 }
-fn speed() -> Response {
+pub fn run_speed() -> Result<(f64, f64), String> {
     let mut cmd = Command::new("curl");
     cmd.args([
         "-q",
@@ -110,13 +110,25 @@ fn speed() -> Response {
             .filter_map(|n| n.parse::<f64>().ok())
             .collect();
         if out.status.success() && nums.len() == 3 && nums[0] == 5_000_000.0 && nums[1] > 0. {
-            return (
-                200,
-                json!({"ok":true,"data":{"mbps":nums[1]*8e-6,"ttfb":nums[2]*1e3}}),
-            );
+            return Ok((nums[1] * 8e-6, nums[2] * 1e3));
         }
     }
-    fail(503, "5 MB test unavailable or timed out")
+    Err("5 MB test unavailable or timed out".into())
+}
+fn speed() -> Response {
+    match run_speed() {
+        Ok((mbps, ttfb)) => (200, json!({"ok":true,"data":{"mbps":mbps,"ttfb":ttfb}})),
+        Err(e) => fail(503, &e),
+    }
+}
+pub fn switch_hardware(app: &AppState, target: &str, on: bool) -> bool {
+    let _g = EDIT.lock().unwrap();
+    let ok = switch(app, target, on);
+    if ok {
+        let h = read();
+        state().lock().unwrap().stats.hardware = h;
+    }
+    ok
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]

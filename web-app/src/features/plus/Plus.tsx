@@ -6,9 +6,10 @@ import { browserZone, civilTime, offsetText, regions } from '../../data/clock'
 import { t } from '../../i18n'
 import { formatBytes, formatSpeed } from '../../format'
 import { Card, PageHeader, Skeleton } from '../../ui/primitives'
-import { Button, Field, Input, Select } from '../../ui/controls'
+import { Button, Field, Input, Select, Toggle } from '../../ui/controls'
 import { confirm, toast, toastError } from '../../ui/feedback'
 import { Tabs } from '../../ui/Tabs'
+import AutomationTab from './AutomationTab'
 
 const url = '/api/monitor'
 const names = () => ({ wifi: 'Wi-Fi', mobile: t('Mobile data'), nfc: 'NFC', power: t('USB output'), scan: t('Scan neighbors'), speed: t('Download test'), reconnect: t('Reconnect cellular') })
@@ -44,7 +45,10 @@ function Schedules({ data, save, busy }: { data: Data; save: Save; busy: boolean
         const timer = k === 'wifi' ? wifi : mobile
         const change = k === 'wifi' ? setWifi : setMobile
         return <div key={k} className="space-y-3 border-t border-line/10 pt-4">
-          <label className="flex items-center justify-between font-semibold">{names()[k]}<input type="checkbox" className="h-5 w-5 accent-blue-500" checked={!!timer} disabled={!timer && data.hardware?.[k] == null} onChange={e => change(e.target.checked ? { off: 1380, on: 420 } : null)} /></label>
+          <div className="flex items-center justify-between font-semibold">
+            <span>{names()[k]}</span>
+            <Toggle label={names()[k]} checked={!!timer} disabled={!timer && data.hardware?.[k] == null} onChange={v => change(v ? { off: 1380, on: 420 } : null)} />
+          </div>
           {timer && <div className="grid grid-cols-2 gap-3">{(['off', 'on'] as const).map(event => <Field key={event} label={event === 'off' ? t('Off') : t('On')}><Input type="time" value={hhmm(timer[event])} onChange={e => { if (e.target.value) change({ ...timer, [event]: minute(e.target.value) }) }} /></Field>)}</div>}
         </div>
       })}
@@ -69,7 +73,10 @@ function Ranking({ data, save, busy }: { data: Data; save: Save; busy: boolean }
     {rows.map(({ mac, c, name }, i) => <div key={mac} className="space-y-2 border-t border-line/10 py-4 text-sm">
       <div className="flex items-center justify-between gap-2"><strong className="truncate">{i + 1} {name || mac}</strong><strong className="tnum shrink-0">{c && (c.kbps || c.down || c.up) ? formatBytes(c.down + c.up) : '—'}</strong></div>
       <div className="h-1.5 overflow-hidden rounded-full bg-surface2"><div className="h-full rounded-full bg-gradient-to-r from-sky-400 to-teal-300" style={{ width: `${total && c ? 100 * (c.down + c.up) / total : 0}%` }} /></div>
-      <div className="tnum flex flex-wrap items-center justify-between gap-2 text-xs text-ink2"><span>{name && mac} · {c?.online ? `${c.band} GHz` : t('Offline')}</span>{c?.kbps && <span>↓ {formatSpeed(c.kbps[0] * 125)} ↑ {formatSpeed(c.kbps[1] * 125)}</span>}</div>
+      <div className="tnum flex flex-wrap items-center justify-between gap-2 text-xs text-ink2">
+        <span>{[name ? mac : '', c?.online ? `${c.band} GHz` : t('Offline')].filter(Boolean).join(' · ')}</span>
+        {c?.kbps && <span className="flex gap-2"><span className="text-accent">↓ {formatSpeed(c.kbps[0] * 125)}</span><span className="text-warn">↑ {formatSpeed(c.kbps[1] * 125)}</span></span>}
+      </div>
       <div className="flex items-center justify-between gap-2"><span className="text-xs text-ink2">{t('Guest cap per direction')}</span><div className="w-32"><Select disabled={busy || (!c?.online && !cfg.caps[mac])} value={cfg.caps[mac] || 0} onChange={async e => {
         const limit = Number(e.target.value)
         const caps = { ...cfg.caps }
@@ -81,27 +88,63 @@ function Ranking({ data, save, busy }: { data: Data; save: Save; busy: boolean }
   </Card>
 }
 function History({ data }: { data: Data }) {
+  const [hover, setHover] = useState<number | null>(null)
   if (!data.now) return <p className="text-sm text-warn">{t('Waiting for verified time')}</p>
   const samples = data.signal
   const last = samples.at(-1)
+  const shown = hover != null && samples[hover] ? samples[hover] : last
+  const span = Math.max(8, samples.length - 1)
+  const sampleX = (i: number) => i * 318 / span + 1
+  const hoverPct = hover != null && samples[hover] ? (sampleX(hover) / 320) * 100 : null
   const days = Array.from({ length: 7 }, (_, n) => Math.floor(data.now / 86400) - 6 + n)
   const peak = Math.max(1, ...Object.values(data.days))
+  const pickPoint = (clientX: number, rect: DOMRect) => {
+    if (!samples.length || rect.width <= 0) return
+    const ratio = Math.max(0, Math.min(1, (clientX - rect.left) / rect.width))
+    const idx = Math.max(0, Math.min(samples.length - 1, Math.round(ratio * span)))
+    setHover(idx)
+  }
   return <div className="grid gap-4 lg:grid-cols-2">
     <Card title={t('Signal · Past hour')}>
-      <div className="tnum flex flex-wrap gap-3 text-sm font-semibold"><span className="text-accent">RSRP {last?.[1] ?? '—'} dBm</span><span className="text-emerald-500">SINR {last?.[2] ?? '—'} dB</span></div>
-      <svg className="my-3 h-28 w-full" viewBox="0 0 320 100" preserveAspectRatio="none" aria-hidden="true">
-        {[10, 50, 90].map(y => <path key={y} d={`M0 ${y}H320`} stroke="currentColor" opacity=".12" />)}
-        {([1, 2] as const).map(k => <path key={k} fill="none" stroke={k === 1 ? '#599dff' : '#21c99b'} strokeWidth="2" strokeLinecap="round" d={samples.map((row, i) => {
-          const value = row[k]; if (value == null) return ''
-          const prev = samples[i - 1]; const move = prev?.[k] == null || row[0] - prev[0] > 35
-          const x = i * 318 / Math.max(8, samples.length - 1) + 1
-          return `${move ? 'M' : 'L'}${x},${Math.max(1, Math.min(99, k === 1 ? -value - 50 : 70 - value * 2))}h0.1`
-        }).join(' ')} />)}
-      </svg>
-      <div className="flex justify-between text-xs text-ink2"><span>{samples[0] && clock(samples[0][0])}</span><span>{last?.slice(3).filter(v => v != null).join(' · ')}</span><span>{last && clock(last[0])}</span></div>
+      <div className="tnum flex flex-wrap items-center gap-3 text-sm font-semibold">
+        <span className="text-accent">RSRP {shown?.[1] ?? '—'} dBm</span>
+        <span className="text-emerald-500">SINR {shown?.[2] ?? '—'} dB</span>
+        {hover != null && shown && <span className="ml-auto rounded-md bg-surface2 px-2 py-0.5 text-xs font-medium text-ink">{clock(shown[0])}</span>}
+      </div>
+      <div className="my-3 flex items-stretch gap-1.5">
+        <div className="tnum flex flex-col justify-between py-0.5 text-right text-[11px] leading-none text-accent/80">
+          <span>-60</span><span>-100</span><span>-140</span>
+        </div>
+        <div
+          className="relative h-28 min-w-0 flex-1 cursor-crosshair touch-none"
+          onPointerMove={e => pickPoint(e.clientX, e.currentTarget.getBoundingClientRect())}
+          onPointerDown={e => pickPoint(e.clientX, e.currentTarget.getBoundingClientRect())}
+          onPointerLeave={() => setHover(null)}
+        >
+          <svg className="h-full w-full" viewBox="0 0 320 100" preserveAspectRatio="none" aria-hidden="true">
+            {[10, 50, 90].map(y => <path key={y} d={`M0 ${y}H320`} stroke="currentColor" opacity=".12" vectorEffect="non-scaling-stroke" />)}
+            {([1, 2] as const).map(k => <path key={k} fill="none" stroke={k === 1 ? '#599dff' : '#21c99b'} strokeWidth="2" strokeLinecap="round" vectorEffect="non-scaling-stroke" d={samples.map((row, i) => {
+              const value = row[k]; if (value == null) return ''
+              const prev = samples[i - 1]; const move = prev?.[k] == null || row[0] - prev[0] > 35
+              return `${move ? 'M' : 'L'}${sampleX(i)},${Math.max(1, Math.min(99, k === 1 ? -value - 50 : 70 - value * 2))}h0.1`
+            }).join(' ')} />)}
+          </svg>
+          {hoverPct != null && (
+            <span
+              aria-hidden="true"
+              className="pointer-events-none absolute inset-y-0 w-px bg-ink/35"
+              style={{ left: `${hoverPct}%` }}
+            />
+          )}
+        </div>
+        <div className="tnum flex flex-col justify-between py-0.5 text-left text-[11px] leading-none text-emerald-500/80">
+          <span>+30</span><span>+10</span><span>-10</span>
+        </div>
+      </div>
+      <div className="flex justify-between text-xs text-ink2"><span>{samples[0] && clock(samples[0][0])}</span><span>{shown?.slice(3).filter(v => v != null).join(' · ')}</span><span>{last && clock(last[0])}</span></div>
     </Card>
     <Card title={t('7-day mobile usage · UTC')}>
-      <div className="flex justify-between gap-1 text-center text-[10px] text-ink2">{days.map(d => {
+      <div className="flex justify-between gap-1 text-center text-[11px] text-ink2">{days.map(d => {
         const v = data.days[d]
         return <div key={d} className="flex min-w-0 flex-1 flex-col items-center gap-2"><div className="flex h-24 w-4 items-end rounded-lg bg-surface2"><div className="w-full rounded-lg bg-accent/80" style={{ height: `${v ? Math.max(3, v / peak * 100) : 0}%` }} /></div><span>{new Date(d * 86400000).toISOString().slice(5, 10)}</span><span className="tnum">{v == null ? '—' : formatBytes(v)}</span></div>
       })}</div>
@@ -132,8 +175,30 @@ function Tools({ data, refresh }: { data: Data; refresh: () => void }) {
     <Card title={t('Diagnostics')}>
       <div className="flex flex-wrap gap-2">{(['speed', 'scan', 'reconnect'] as const).map(k => <Button disabled={!!busy} key={k} loading={busy === k} onClick={() => run(k)}>{names()[k]}</Button>)}</div>
       {speed && <p className="tnum mt-4 text-sm text-accent">{speed}</p>}
-      <p className="mt-4 text-xs text-ink2">{t('Neighbors · Firmware report')}</p>
-      {rows.map(([k, value]) => <p className="mt-2 whitespace-pre-wrap break-all text-xs" key={k}>{k} · {typeof value === 'string' ? value.split(';').join('\n') : JSON.stringify(value)}</p>)}
+      <p className="mt-4 text-xs font-medium text-ink2">{t('Neighbors · Firmware report')}</p>
+      {rows.length > 0 && (
+        <div className="mt-2 space-y-2">
+          {rows.map(([k, value]) => {
+            const entries = typeof value === 'string'
+              ? value.split(';').map(s => s.trim()).filter(Boolean)
+              : [JSON.stringify(value)]
+            return (
+              <div key={k} className="rounded-lg border border-line/8 bg-surface2/50 px-3 py-2">
+                <p className="font-mono text-[11px] font-semibold text-ink2">{k}</p>
+                <div className="tnum mt-1 space-y-1 font-mono text-[11px] text-ink">
+                  {entries.map((entry, idx) => (
+                    <div key={idx} className="flex flex-wrap gap-x-2 gap-y-0.5 break-all border-t border-line/6 pt-1 first:border-0 first:pt-0">
+                      {entry.split(',').map((part, j) => (
+                        <span key={j} className={j === 0 ? 'font-semibold text-accent' : 'text-ink2'}>{part.trim()}</span>
+                      ))}
+                    </div>
+                  ))}
+                </div>
+              </div>
+            )
+          })}
+        </div>
+      )}
       {!rows.length && <p className="mt-2 text-sm text-ink2">{t('No neighbor data')}</p>}
     </Card>
   </div>
@@ -141,15 +206,15 @@ function Tools({ data, refresh }: { data: Data; refresh: () => void }) {
 export default function Plus() {
   const { data, error, refresh, mutate } = usePoll('monitor', read, 6000)
   const [busy, setBusy] = useState(false)
-  const [tab, setTab] = useState<'usage' | 'timers' | 'tools'>('usage')
+  const [tab, setTab] = useState<'usage' | 'timers' | 'guard' | 'tools'>('usage')
   async function save(config: Config) {
     setBusy(true)
     try { mutate(await put(url, config) as unknown as Data); toast(t('Saved')) } catch (e) { toastError(e, t('Save failed')); refresh() } finally { setBusy(false) }
   }
   return <div className="space-y-4">
     <PageHeader title={t('Monitor')} sub={t('Live clients, mobile usage and automation')} />
-    <Tabs tabs={[{ id: 'usage', label: t('Usage & caps') }, { id: 'timers', label: t('Schedules') }, { id: 'tools', label: t('Device tools') }]} active={tab} onChange={setTab} />
+    <Tabs tabs={[{ id: 'usage', label: t('Usage & caps') }, { id: 'timers', label: t('Schedules') }, { id: 'guard', label: t('Smart guards') }, { id: 'tools', label: t('Device tools') }]} active={tab} onChange={setTab} />
     {(error || data?.stale) && <p className="text-sm text-danger">{error || t('Readings stale')}</p>}
-    {!data ? <Skeleton className="h-52" /> : tab === 'usage' ? <><History data={data} /><Ranking data={data} save={save} busy={busy} /></> : tab === 'timers' ? <Schedules key={data.config.revision} data={data} save={save} busy={busy} /> : <Tools data={data} refresh={refresh} />}
+    {tab === 'guard' ? <AutomationTab /> : !data ? <Skeleton className="h-52" /> : tab === 'usage' ? <><History data={data} /><Ranking data={data} save={save} busy={busy} /></> : tab === 'timers' ? <Schedules key={data.config.revision} data={data} save={save} busy={busy} /> : <Tools data={data} refresh={refresh} />}
   </div>
 }

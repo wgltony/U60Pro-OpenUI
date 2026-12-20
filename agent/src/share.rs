@@ -16,8 +16,8 @@ fn escape(s: &str) -> String {
 }
 fn join(ssid: &str, key: &str, security: &str, hidden: bool) -> Option<String> {
     let auth = match security.split('+').next()? {
-        "psk" | "psk2" | "psk-mixed" | "mixed-psk" | "sae-mixed" => "WPA",
-        "sae" => "SAE",
+        "psk" | "psk2" | "psk-mixed" | "mixed-psk" | "sae-mixed" | "psk3-mixed" => "WPA",
+        "sae" | "psk3" => "SAE",
         "none" | "open" => "nopass",
         _ => return None,
     };
@@ -38,14 +38,14 @@ fn join(ssid: &str, key: &str, security: &str, hidden: bool) -> Option<String> {
     Some(code)
 }
 fn payload(kind: &str) -> Option<String> {
-    if let "sms" | "plus" | "apn" = kind {
+    if let "sms" | "plus" | "apn" | "shield" = kind {
         let ip = ubus::uci_get("zwrt_router.network.lan_ipaddr")
             .ok()?
             .parse::<Ipv4Addr>()
             .ok()?;
         return ip.is_private().then(|| format!("http://{ip}:8080/#{kind}"));
     }
-    if !matches!(kind, "2g" | "5g")
+    if !matches!(kind, "2g" | "5g" | "guest")
         || orbit::current().hide_names
         || !screen_settings::current()
             .menu_items
@@ -54,11 +54,14 @@ fn payload(kind: &str) -> Option<String> {
     {
         return None;
     }
+    let cfg = ubus::uci_show("wireless");
+    if kind == "guest" {
+        return guest_code(&cfg);
+    }
     let iface = if kind == "2g" { "wlan0" } else { "wlan2" };
-    if !std::path::Path::new("/sys/class/net").join(iface).exists() {
+    if !crate::wifi::ap_up(iface) {
         return None;
     }
-    let cfg = ubus::uci_show("wireless");
     let read = |field: &str| {
         cfg.get(&format!("main_{kind}.{field}"))
             .map(String::as_str)
@@ -78,6 +81,34 @@ fn payload(kind: &str) -> Option<String> {
         read("encryption"),
         read("hidden") == "1",
     )
+}
+fn guest_code(cfg: &std::collections::HashMap<String, String>) -> Option<String> {
+    for (section, iface) in [("guest_2g", "wlan1"), ("guest_5g", "wlan3")] {
+        let read = |field: &str| {
+            cfg.get(&format!("{section}.{field}"))
+                .map(String::as_str)
+                .unwrap_or_default()
+        };
+        if read("disabled") == "0" && crate::wifi::ap_up(iface) {
+            return join(
+                read("ssid"),
+                read("key"),
+                read("encryption"),
+                read("hidden") == "1",
+            );
+        }
+    }
+    None
+}
+// Authenticated, explicit reveal only; never return keys from the polling API.
+pub fn guest_qr() -> (u16, serde_json::Value) {
+    match guest_code(&ubus::uci_show("wireless")) {
+        Some(code) => (200, serde_json::json!({"ok":true,"data":{"code":code}})),
+        None => (
+            409,
+            serde_json::json!({"ok":false,"error":"Guest Wi-Fi is not broadcasting"}),
+        ),
+    }
 }
 fn encode(text: &str) -> Option<String> {
     let qr = QrCode::encode_text(text, QrCodeEcc::Medium).ok()?;
@@ -111,6 +142,14 @@ mod tests {
         assert_eq!(
             join("open", "secret", "none", false).unwrap(),
             "WIFI:T:nopass;S:open;;"
+        );
+        assert_eq!(
+            join("U60Pro", "pass1234", "psk3-mixed", false).unwrap(),
+            "WIFI:T:WPA;S:U60Pro;P:pass1234;;"
+        );
+        assert_eq!(
+            join("U60Pro", "pass1234", "psk3", false).unwrap(),
+            "WIFI:T:SAE;S:U60Pro;P:pass1234;;"
         );
         assert!(encode(&code).unwrap().starts_with("Q "));
         assert!(encode(&join(&";".repeat(32), &":".repeat(64), "psk2", true).unwrap()).is_some());

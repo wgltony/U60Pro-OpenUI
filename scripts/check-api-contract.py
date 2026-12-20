@@ -29,7 +29,13 @@ MOCK_PY = ROOT / "web-app/tools/mock_agent.py"
 # The mock answers any unlisted PUT/DELETE/POST with `{"ok": true, "data": {}}`,
 # which is an adequate stub for fire-and-forget mutations. It only needs a real
 # fixture where the dashboard reads a payload back: every GET, plus these POSTs.
+# The v1.3.0 dashboard still uses these during staged agent-first upgrades.
+# Pin the legacy contract separately from the new multi-channel alerts API.
+LEGACY_SMS = {('Get', '/api/sms/alerts'), ('Put', '/api/sms/alerts'), ('Post', '/api/sms/alerts/test')}
+# Previously loaded dashboards submit a raw Light file, without a tier envelope.
+LEGACY_ROUTES = LEGACY_SMS | {('Put', '/api/shield/light')}
 MOCK_PAYLOAD_POSTS = {
+    "/api/wifi/guest/qr",
     "/api/sms/list",
     "/api/at/send",
     "/api/system/kill-bloat",
@@ -102,8 +108,13 @@ def main() -> int:
         "these 404 at runtime — add the route or drop the call",
     )
     ok &= report(
+        "Missing legacy endpoints:",
+        {f'{method} {path}' for method, path in LEGACY_ROUTES - routes},
+        "preserve older dashboard support during component upgrades",
+    )
+    ok &= report(
         "Agent serves endpoints nothing calls:",
-        agent - dash,
+        agent - dash - {path for _, path in LEGACY_ROUTES},
         "dead surface — delete it or wire it into the dashboard",
     )
     ok &= report(

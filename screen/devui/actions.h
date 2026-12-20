@@ -146,10 +146,19 @@ static void dialog_tap(const char *a) {
   } else if(!strcmp(a,"back"))dialog=0;
 }
 #include "imei_actions.h"
+static const char *panel_hit(int x,int y) {
+  if(ob_is_desk())ob_desk_coords(&x,&y);
+  return html_view_click((float)x,(float)y);
+}
 static void tap(int x,int y) {
-  if(!ob_gate()&&orbit_glance&&!dialog)return;
+  if(!ob_gate()&&orbit_glance&&!dialog) {
+    /* Tapping the bottom "Swipe to open / unlock" capsule acts like swiping up. */
+    if(x>=66&&x<=254&&y>=422&&y<=476){orbit_glance=0;need_draw=1;}
+    return;
+  }
   char action[96];
-  snprintf(action,sizeof(action),"%s",html_view_click((float)x,(float)y));
+  snprintf(action,sizeof(action),"%s",panel_hit(x,y));
+  if(ob_is_desk()&&strcmp(action,"act:ob-back")&&strcmp(action,"act:ob-flip"))return;
   if(strncmp(action,"act:",4))return;
   const char *a=action+4;
   if(ob_gate()){ob_pin_tap(a);return;}
@@ -157,6 +166,7 @@ static void tap(int x,int y) {
   need_draw=1;
   if(dialog){dialog_tap(a);return;}
   if(!strcmp(a,"stock")) { imei_clear();relay_editor_clear();quitting=1;return; }
+  if(page==MENU&&!strcmp(a,"ob-wifi-list")) { if(reachable(WIFI_PAGE)){go(WIFI_PAGE);wifi_view=1;wifi_offset=0;} return; }
   if(page==MENU&&!strncmp(a,"ob-",3)){orbit_action(a);return;}
   if(imei_tap(a))return;
   if(!strcmp(a,"imei")&&page==SIGNAL_PAGE){go(IMEI_PAGE);return;}

@@ -214,6 +214,16 @@ static void dialog_card(int y, int h) {
   rect(0,61,W,H-61,"shade",NULL);
   add("<div class=\"box card\" style=\"left:12px;top:%dpx;width:296px;height:%dpx\"></div>",y,h);
 }
+static const char *ob_health_text(const char *s) {
+  if(!s||!*s)return "--";
+  if(!strcmp(s,"Good"))return L("Good","良好");
+  if(!strcmp(s,"Overheat"))return L("Overheat","过热");
+  if(!strcmp(s,"Cold"))return L("Cold","过冷");
+  if(!strcmp(s,"Dead"))return L("Dead","老化");
+  if(!strcmp(s,"Over voltage"))return L("Over voltage","过压");
+  if(!strcmp(s,"Unknown"))return L("Unknown","未知");
+  return s;
+}
 #include "pages.h"
 #include "imei_pages.h"
 /* Main menu features: their names (shorter on a tile), marks, row details and the word
@@ -363,7 +373,10 @@ static uint16_t pixels[W * H];
 /* The current page as HTML. Cheap next to laying it out and drawing it. */
 static void build_html(void) {
   html_used=0;relay_wipe(html,sizeof(html));
-  add("<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"UTF-8\"><style>%s%s</style></head><body>",L("en","zh"),style_asset,orbit_classic&&!ob_gate()?"":orbit_asset);
+  add("<!DOCTYPE html><html lang=\"%s\"><head><meta charset=\"UTF-8\"><style>%s%s",L("en","zh"),style_asset,orbit_classic&&!ob_gate()?"":orbit_asset);
+  if(orbit_active()&&!ob_gate())ob_style_css();
+  if(ob_is_desk())add("html,body{width:480px;height:320px}");
+  add("</style></head><body>");
   char tmp[256],rx[32],tx[32];
   if(ob_gate()){ob_lock_screen();add("</body></html>");return;}
   if (dialog>=DLG_POWER) render_power_dialog();
@@ -409,13 +422,13 @@ static void build_html(void) {
     if(tb->has&&(tb->sim==0||tb->rsrp!=NO_FIGURE)) {
       long long r=tb->sim==0?NO_FIGURE:tb->rsrp;
       int lit=r==NO_FIGURE?0:r>=-85?4:r>=-95?3:r>=-105?2:r>=-115?1:0;
-      const char *tone=tone_color(r>-95?"good":r>-110?"warn":"bad");
+      const char *tone=tone_color(r>=-95?"good":r>=-105?"warn":"bad");
       /* Everything in the bar is centred on y 24: the bars stand on y 32 and reach 16,
        * capitals and digits of 16 px text in a box at y 15 span 18..30, and the battery
        * outline, 20 px tall with its border, spans 14..34. */
       for(int i=0;i<4;i++)rect(16+i*6,28-i*4,4,4+i*4,"",i<lit?tone:"#323a47");
       if(tb->sim==0)sbox(46,15,150,20,"head warn",L("No SIM","无 SIM 卡"));
-      else sbox(46,15,150,20,"head",tb->carrier[0]?tb->carrier:tb->radio[0]?tb->radio:"5G");
+      else sbox(46,15,150,20,"head",tb->carrier[0]?tb->carrier:tb->radio[0]?tb->radio:"--");
     } else box(16,9,180,30,"title","OpenUI");
     battery_badge(222,14,0);
     /* The status card. */
@@ -426,7 +439,7 @@ static void build_html(void) {
     const char *ucls=relay?"good":relay_busy?uplink_class():tb->has&&tb->sim==0?"warn":tb->has?"good":"muted";
     if(relay)snprintf(tmp,sizeof(tmp),L("Wi-Fi relay · %s","Wi-Fi 中继 · %s"),up->ssid);
     else if(relay_busy)snprintf(tmp,sizeof(tmp),L("Wi-Fi relay · %s","Wi-Fi 中继 · %s"),uplink_state_text(up->state));
-    else if(tb->has&&tb->sim==0)snprintf(tmp,sizeof(tmp),"%s",L("No uplink · no SIM","无上行 · 未插 SIM 卡"));
+    else if(tb->has&&tb->sim==0)snprintf(tmp,sizeof(tmp),"%s",L("SIM not detected","未识别 SIM 卡"));
     else if(tb->has)snprintf(tmp,sizeof(tmp),L("Mobile data · %s","移动数据 · %s"),tb->radio[0]?tb->radio:"5G");
     else if(data.uptime) {
       if(data.uptime>=86400)snprintf(tmp,sizeof(tmp),L("Up %llud %lluh","已运行 %llu 天 %llu 时"),data.uptime/86400,data.uptime/3600%24);
@@ -447,7 +460,7 @@ static void build_html(void) {
         const char *unit=len&&figure[len-1]=='M'?"Mbps":"Kbps";
         if(len)figure[len-1]=0;
         int x=k?168:24,width=html_view_text_width_px(figure,30)+3;
-        box(x,92,20,30,k?"arrow good":"arrow accent",k?"↑":"↓");
+        box(x,92,20,30,k?"arrow warn":"arrow accent",k?"↑":"↓");
         box(x+22,86,width,38,"speed",figure);
         box(x+26+width,100,44,18,"small muted",unit);
       }
@@ -493,11 +506,11 @@ static void build_html(void) {
     }
     /* Bottom bar: the way out, and what the power key and idling do. */
     linkbox(10,426,116,48,"stock",L("Stock UI","原厂界面"),1,PLAIN);
-    box(138,431,172,18,"small accent",L("Earth dashboard  ›","地球微光首页  ›"));
+    add("<div class=\"box btn chosen\" style=\"left:134px;top:426px;width:176px;height:24px;line-height:22px;border-radius:10px;font-size:13px\">%s</div>",L("Earth dashboard ›","地球微光首页 ›"));
     ob_hit(132,426,180,48,"ob-home");
     if(settings_sleep) snprintf(tmp,sizeof(tmp),L("Sleeps after %d s idle","空闲 %d 秒后熄屏"),settings_idle);
     else snprintf(tmp,sizeof(tmp),L("Stock UI after %d s idle","空闲 %d 秒后返回原厂界面"),settings_idle);
-    box(138,451,172,18,"small faint",tmp);
+    box(134,454,176,18,"small faint center",tmp);
   } else if(page==WG) {
     header("WireGuard");
     add("<div class=\"box card\" style=\"left:12px;top:76px;width:296px;height:92px\"></div>");
@@ -641,26 +654,38 @@ static void draw_html(struct drm_buf *b) {
   int ok;
   if(ob_gate()) {
     if(orbit_night)memset(pixels,0,sizeof(pixels));
-    else memcpy(pixels,ob_wall_valid[1]?ob_wall[1]:earth_pixels,sizeof(pixels));
+    else {
+      memcpy(pixels,ob_wall_valid[1]?ob_wall[1]:earth_pixels,sizeof(pixels));
+      html_view_fill_vgrad(0,0,W,H,3,7,18,165,190);
+    }
     html_view_render_overlay(html);copy_pixels(b);return;
   }
+  if(ob_is_desk()){ob_desk_render(pixels);copy_pixels(b);return;}
   if(orbit_classic)ok=html_view_render_to(pixels,html)>=0;
   else {
-    if(orbit_night)for(int i=0;i<W*H;i++)pixels[i]=0x0862;
+    if(orbit_night)memset(pixels,0,sizeof(pixels));
     else {
       /* Leave space for the clock on wake, expose the limb next to the radio at home. */
-      int crop=orbit_active()&&orbit_glance?0:orbit_active()&&!orbit_tab&&!orbit_sheet?224:112;
+      int crop=orbit_active()&&orbit_glance?0:orbit_active()&&!orbit_tab&&!orbit_sheet?224:44;
       int wake=orbit_active()&&orbit_glance;
       memcpy(pixels,ob_wall_valid[wake]?ob_wall[wake]:earth_pixels+crop*W,sizeof(pixels));
+      /* Subtle top/bottom scrims prevent starfield noise and bright Earth limb washout. */
+      html_view_fill_vgrad(0,0,W,32,3,7,18,195,0);
+      html_view_fill_vgrad(0,428,W,52,3,7,18,0,215);
+      /* Dim the bright limb behind footnotes, never the Glance or home artwork. */
+      if(orbit_active()&&orbit_sheet&&!wake)html_view_fill_vgrad(0,348,W,100,2,7,19,0,194);
+      if(ob_wall_valid[wake])html_view_fill_vgrad(0,0,W,wake?276:134,3,7,18,154,120);
     }
     ok=html_view_render_overlay(html)>=0;
     if(ok&&orbit_active()&&orbit_glance)ob_rings();
     if(ok&&orbit_active()&&!orbit_glance) {
-      if(!stale()) {
-        orbit_arrow(98,11,8,0,105,200,255);
-        orbit_arrow(146,11,8,1,255,181,103);
+      if(ob_bar_sms_x)ob_sms_icon(ob_bar_sms_x,15);
+      if(ob_bar_show_rates) {
+        orbit_arrow(108,11,8,0,OB_RGB(ob_palette()->down));
+        orbit_arrow(154,11,8,1,OB_RGB(ob_palette()->up));
       }
-      if(!orbit_sheet&&orbit_tab==OB_CONTROL)ob_icon_paint();
+      if(!orbit_sheet)ob_icon_paint();
+      if(!orbit_sheet&&orbit_tab==OB_DIAL)ob_dial_paint(pixels);
     }
     if(ok&&orbit_active()&&!orbit_glance&&orbit_sheet==OB_SHARE)ob_paint_code();
     if(ok&&orbit_active()&&!orbit_glance&&!orbit_tab&&!orbit_sheet) {

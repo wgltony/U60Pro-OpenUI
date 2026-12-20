@@ -5,6 +5,18 @@ import type { Dict } from '.'
 // Patterns are tried in file order: composite "{error}; …" rollbacks come first so a
 // leading pattern elsewhere cannot swallow their tail.
 export default {
+  'Invalid DNS settings': 'DNS 设置无效',
+  'Invalid or conflicting domain': '请检查域名格式、规则冲突或是否超过 500 条。',
+  'DNS settings changed': '规则已被修改，请刷新后再试。',
+  'Install a HaGeZi list first': '请先安装 HaGeZi 规则库。',
+  'Invalid or incomplete HaGeZi list': '文件无效或不完整，请使用 HaGeZi Multi 完整版纯域名文件。',
+  'HaGeZi tier mismatch': '文件与所选等级不符，请检查文件或切换等级。',
+  'Cannot save HaGeZi list': '无法保存 HaGeZi 规则库',
+  'HaGeZi list exceeds 10 MiB': 'HaGeZi 规则不能超过 10 MiB',
+  'Cannot save DNS settings': '无法保存 DNS 设置',
+  'Invalid DNS action': '当前无法执行该防护操作。',
+  'Invalid domain': '请输入完整域名，不含协议、路径或通配符。',
+  'DNS settings busy': '正在更新规则，请稍后再试。',
   'Timed out reaching the agent': '连接 Agent 超时',
   'Failed to reach the agent at {url}': '无法连接 Agent（{url}）',
   'Invalid response from agent ({status})': 'Agent 返回了无效响应（{status}）',

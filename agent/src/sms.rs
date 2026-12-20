@@ -312,6 +312,149 @@ pub fn sms_mark_read(_state: &AppState, body: &[u8]) -> (u16, Value) {
     }
 }
 
+pub struct SmsSummary {
+    pub id: u64,
+    pub number: String,
+    pub content: String,
+    pub otp: Option<String>,
+    pub unread: bool,
+}
+
+fn decode_sender(s: &str) -> String {
+    let candidate = decode_ucs2_hex(s);
+    // Plain short codes and phone numbers can also be 4n ASCII hex digits.
+    if s.bytes().all(|b| b.is_ascii_digit())
+        && !candidate
+            .chars()
+            .all(|c| c.is_ascii_digit() || matches!(c, '+' | '*' | '#'))
+    {
+        return s.into();
+    }
+    candidate
+}
+fn decode_ucs2_hex(s: &str) -> String {
+    if s.is_empty() || !s.len().is_multiple_of(4) || !s.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return s.to_string();
+    }
+    let units: Vec<u16> = (0..s.len())
+        .step_by(4)
+        .filter_map(|i| u16::from_str_radix(&s[i..i + 4], 16).ok())
+        .collect();
+    String::from_utf16(&units).unwrap_or_else(|_| s.to_string())
+}
+
+/// Extract a likely 4–8 digit verification / OTP code from an SMS body.
+pub fn extract_otp(text: &str) -> Option<String> {
+    let lower = text.to_lowercase();
+    let has_hint = [
+        "验证码",
+        "校验码",
+        "动态码",
+        "确认码",
+        "安全码",
+        "登录码",
+        "口令",
+        "code",
+        "otp",
+        "pin",
+        "passcode",
+        "verify",
+        "verification",
+    ]
+    .iter()
+    .any(|kw| lower.contains(kw));
+    let mut best: Option<String> = None;
+    let mut cur = String::new();
+    let mut push_run = |run: &mut String| {
+        if (4..=8).contains(&run.len()) {
+            // Avoid matching obvious calendar years like 2025/2026 unless no better code exists.
+            let is_year = run.len() == 4 && (run.starts_with("202") || run.starts_with("199"));
+            if !is_year
+                && (best.is_none()
+                    || (run.len() == 6 && best.as_ref().is_some_and(|b| b.len() != 6)))
+            {
+                best = Some(run.clone());
+            }
+        }
+        run.clear();
+    };
+    for ch in text.chars() {
+        if ch.is_ascii_digit() {
+            cur.push(ch);
+        } else if !cur.is_empty() {
+            push_run(&mut cur);
+        }
+    }
+    if !cur.is_empty() {
+        push_run(&mut cur);
+    }
+    if has_hint {
+        best
+    } else {
+        best.filter(|c| c.len() == 6)
+    }
+}
+
+/// Read up to `limit` most recent inbox messages (decoded). Called only on demand.
+pub fn recent_inbox(limit: usize) -> Result<Vec<SmsSummary>, String> {
+    let payload = json!({
+        "page": 0,
+        "data_per_page": 20,
+        "mem_store": SMS_MEMORY_STORE,
+        "tags": SMS_ALL_TAGS,
+        "order_by": "order by id desc",
+    });
+    let data = ubus::call(
+        &wms_object(),
+        "zte_libwms_get_sms_data",
+        Some(&payload.to_string()),
+    )?;
+    let list = data
+        .get("messages")
+        .and_then(|v| v.as_array())
+        .or_else(|| data.as_array())
+        .cloned()
+        .unwrap_or_default();
+    let mut out = Vec::new();
+    for m in list {
+        let tag = value_i64(m.get("tag")).unwrap_or(-1);
+        if tag != 0 && tag != 1 {
+            continue;
+        }
+        let id = value_i64(m.get("id")).unwrap_or(0).max(0) as u64;
+        if id == 0 {
+            continue;
+        }
+        let number = decode_sender(m["number"].as_str().unwrap_or(""));
+        let content = decode_ucs2_hex(m["content"].as_str().unwrap_or(""));
+        let otp = extract_otp(&content);
+        out.push(SmsSummary {
+            id,
+            number,
+            content,
+            otp,
+            unread: tag == 1,
+        });
+        if out.len() >= limit {
+            break;
+        }
+    }
+    Ok(out)
+}
+
+pub fn mark_read_id(id: u64) -> Result<(), String> {
+    if id == 0 {
+        return Err("invalid sms id".into());
+    }
+    let ids = ids_payload(&[id])?;
+    ubus::call(
+        &wms_object(),
+        "zwrt_wms_modify_tag",
+        Some(&json!({"id": ids, "tag": 0}).to_string()),
+    )
+    .map(|_| ())
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -320,8 +463,24 @@ mod tests {
     fn stock_ucs_encoding_handles_ascii_and_astral_unicode() {
         assert_eq!(encode_message("Hi"), "00480069");
         assert_eq!(encode_message("😀"), "D83DDE00");
+        assert_eq!(decode_ucs2_hex("00480069"), "Hi");
+        assert_eq!(decode_sender("12345678"), "12345678");
+        assert_eq!(decode_sender("002B00310032"), "+12");
         assert_eq!(encode_type("Hello"), "GSM7_default");
         assert_eq!(encode_type("你好"), "UNICODE");
+    }
+
+    #[test]
+    fn otp_extraction_finds_codes_and_ignores_years() {
+        assert_eq!(
+            extract_otp("【示例】您的验证码是 482910，5分钟内有效。").as_deref(),
+            Some("482910")
+        );
+        assert_eq!(
+            extract_otp("Your verification code is 7391 (2026)").as_deref(),
+            Some("7391")
+        );
+        assert_eq!(extract_otp("Meeting in 2026 at room 12").as_deref(), None);
     }
 
     #[test]

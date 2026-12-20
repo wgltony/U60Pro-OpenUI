@@ -253,8 +253,14 @@ pub fn clients() -> Vec<Value> {
 
     let arp = arp_entries();
     let ip_by_mac: HashMap<String, String> = arp.iter().cloned().collect();
-    let wifi_2g = parse_station_dump("wlan0", "2.4 GHz");
-    let wifi_5g = parse_station_dump("wlan2", "5 GHz");
+    let mut wifi_2g = parse_station_dump("wlan0", "2.4 GHz");
+    let mut wifi_5g = parse_station_dump("wlan2", "5 GHz");
+    if crate::wifi::ap_up("wlan1") {
+        wifi_2g.extend(parse_station_dump("wlan1", "2.4 GHz"));
+    }
+    if crate::wifi::ap_up("wlan3") {
+        wifi_5g.extend(parse_station_dump("wlan3", "5 GHz"));
+    }
     let bridge_ports = bridge_port_by_mac();
 
     let mut all_macs: HashSet<String> = HashSet::new();

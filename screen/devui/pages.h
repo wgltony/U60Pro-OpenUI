@@ -789,7 +789,7 @@ static void render_uplink(void) {
   sbox(46,82,250,20,tmp,!data.stamp||stale()||uplink_applying()?uplink_summary():uplink_state_text(u->has?u->state:'u'));
   /* Report uplink status, not proxy or per-device routing policy. */
   const char *line=uplink_reason_text(u->reason),*line_cls="muted";
-  if(!u->has)line=L("This agent has no Wi-Fi relay.","此 Agent 不支持 无线中继。");
+  if(!u->has)line=L("This agent has no Wi-Fi relay.","此 Agent 不支持无线中继。");
   else if(u->state=='o')line=u->saved?L("Wi-Fi upstream is off.","Wi-Fi 上游已关闭。"):data.relay.has?L("Add a manual SSID or scan nearby.","可手动添加 SSID 或扫描附近网络。"):L("Add networks in OpenUI first.","请先在 OpenUI 中添加网络。");
   else if(u->state=='n')line=L("Wi-Fi upstream connected.","Wi-Fi 上游已连接。");
   else if(u->state=='g')line=L("Sign in on a connected device.","请在已连接的设备上登录。");
@@ -830,7 +830,7 @@ static void render_uplink(void) {
     footer(416,40,L("Then open the login page on a phone or computer on this hotspot.","然后用连着本热点的手机或电脑打开登录页。"),"muted");
     return;
   }
-  linkbox(12,348,296,56,"utoggle",uplink_applying()?L("Applying","正在应用"):u->enabled?L("Turn off Wi-Fi relay","关闭 无线中继"):L("Turn on Wi-Fi relay","开启 无线中继"),
+  linkbox(12,348,296,56,"utoggle",uplink_applying()?L("Applying","正在应用"):u->enabled?L("Turn off Wi-Fi relay","关闭无线中继"):L("Turn on Wi-Fi relay","开启无线中继"),
           uplink_switch_ok(),u->enabled?DANGER:PRIMARY);
   footer(416,40,L("Manage networks in OpenUI. Shared radio may interrupt connections.","网络与密码请在 OpenUI 中管理；共享射频可能中断连接。"),"muted");
 }
@@ -932,8 +932,8 @@ static unsigned long long chart_scale(const struct speed_chart *c) {
     if(base*5>=peak)return base*5;
   }
 }
-/* Recent speed as bars: download green, upload a blue tick at its level; newest on the
- * right, one column per point. Plain boxes, so it costs a page redraw and nothing else. */
+/* Recent speed as bars (Scheme A): download blue, upload an amber tick at its level; newest on
+ * the right, one column per point. Plain boxes, so it costs a page redraw and nothing else. */
 static void draw_speed_chart(int x, int y, int w, int h) {
   const struct speed_chart *c=&data.chart;
   unsigned long long scale=chart_scale(c);
@@ -942,8 +942,8 @@ static void draw_speed_chart(int x, int y, int w, int h) {
   for(int i=0;i<c->n;i++) {
     int col=CHART_POINTS-c->n+i,x0=x+col*w/CHART_POINTS,cw=x+(col+1)*w/CHART_POINTS-x0-1;
     int dh=(int)((unsigned long long)c->down[i]*h/scale),uh=(int)((unsigned long long)c->up[i]*h/scale);
-    if(dh>0)rect(x0,y+h-dh,cw,dh,"",c->down[i]*2>scale?"#4cc97a":"#2f8a55");
-    if(uh>0)rect(x0,y+h-(uh<2?2:uh),cw,2,"","#4c9eeb");
+    if(dh>0)rect(x0,y+h-dh,cw,dh,"",c->down[i]*2>scale?"#5ea8ff":"#387ad6");
+    if(uh>0)rect(x0,y+h-(uh<2?2:uh),cw,2,"","#ffb362");
   }
   snprintf(tmp,sizeof(tmp),"%lluM",scale/1000);
   box(x,y-2,w,20,"faint right",tmp);
@@ -961,7 +961,7 @@ static void render_signal(void) {
   if(h->rsrp==NO_FIGURE)snprintf(tmp,sizeof(tmp),"--");
   else if(h->sinr==NO_FIGURE)snprintf(tmp,sizeof(tmp),"%lld dBm / --",h->rsrp);
   else snprintf(tmp,sizeof(tmp),"%lld dBm / %lld dB",h->rsrp,h->sinr);
-  kv_row(104,"RSRP / SINR",tmp,h->rsrp==NO_FIGURE?"":h->rsrp>-95?"good":h->rsrp>-110?"warn":"bad");
+  kv_row(104,"RSRP / SINR",tmp,h->rsrp==NO_FIGURE?"":h->rsrp>=-95?"good":h->rsrp>=-105?"warn":"bad");
   if(h->rsrq==NO_FIGURE)snprintf(tmp,sizeof(tmp),"-- · PCI %s",h->pci[0]?h->pci:"-");
   else snprintf(tmp,sizeof(tmp),"%lld dB · PCI %s",h->rsrq,h->pci[0]?h->pci:"-");
   kv_row(128,"RSRQ / PCI",tmp,"");
@@ -1001,7 +1001,7 @@ static void usb_mode_row(int i, int y, int cur, int pick, int can) {
   add("<div class=\"name\" style=\"top:5px;right:44px\">");escaped(title);
   add("</div><div class=\"sub\" style=\"top:28px;right:44px\">");shortened(about[i],240,16);add("</div>");
   add("<div class=\"box\" style=\"left:262px;top:17px;width:16px;height:16px;border-radius:10px;border:2px solid %s\"></div>",i==pick?"#4cc97a":"#5a6270");
-  if(i==pick)add("<div class=\"box\" style=\"left:267px;top:22px;width:10px;height:10px;border-radius:5px;background:#4cc97a\"></div>");
+  if(i==pick)add("<div class=\"box\" style=\"left:266px;top:21px;width:8px;height:8px;border-radius:4px;background:#4cc97a\"></div>");
   add("</a>");
 }
 static void render_usb(void) {
@@ -1057,7 +1057,7 @@ static void render_power(void) {
   if(h->chg_limit_on)snprintf(tmp,sizeof(tmp),L("%llu%% · on at %llu%%","%llu%% 停 · %llu%% 复充"),h->chg_stop,h->chg_start);
   else snprintf(tmp,sizeof(tmp),"%s",L("Charge to 100%","充满 100%"));
   kv_row(124,L("Limit","充电上限"),tmp,"");
-  kv_row(146,L("Health","电池健康"),h->batt_health[0]?h->batt_health:"--","");
+  kv_row(146,L("Health","电池健康"),ob_health_text(h->batt_health),"");
   switch_row(12,188,296,60,"chg",h->chg_enabled?"chgoff":"chgon",L("Charging","充电"),
              h->chg_enabled?L("Allowed","允许充电"):L("Paused · runs from the charger","已暂停 · 由充电器直接供电"),h->chg_enabled,can);
   section(262,L("Stop charging at","充到多少停止"));
@@ -1185,11 +1185,11 @@ static void render_confirm(void) {
     text=L("Changes routing; connections may pause. Sign in from a connected device.","将更改路由，连接可能中断。请在已连接的设备上登录。");
     button=L("Start login","开始认证");
   } else if(confirm_what==CF_UPLINK&&confirm_target==1) {
-    title=L("Turn on Wi-Fi relay?","开启 无线中继？");
+    title=L("Turn on Wi-Fi relay?","开启无线中继？");
     text=L("Joins saved Wi-Fi. Shared radio may drop connections; hotspot coexistence unverified.","连接已保存 Wi-Fi。共享射频可能中断连接；热点共存未经验证。");
     button=L("Turn on","开启");
   } else if(confirm_what==CF_UPLINK) {
-    title=L("Turn off Wi-Fi relay?","关闭 无线中继？");
+    title=L("Turn off Wi-Fi relay?","关闭无线中继？");
     text=L("Stops the Wi-Fi upstream. Mobile data may be used.","断开 Wi-Fi 上游，可能改用移动网络。");
     if(data.uplink.ssid[0])snprintf(detail,sizeof(detail),"%s",data.uplink.ssid);
     button=L("Turn off","关闭");tone=DANGER;

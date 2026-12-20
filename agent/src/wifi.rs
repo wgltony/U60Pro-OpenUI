@@ -131,6 +131,12 @@ fn bandwidth_options(hwmode: &str, standards: &str, is_5g: bool) -> Vec<String> 
 // GET /api/wifi/status
 // ---------------------------------------------------------------------------
 
+pub(crate) fn ap_up(iface: &str) -> bool {
+    let path = std::path::Path::new("/sys/class/net").join(iface);
+    path.join("brport").exists()
+        && std::fs::read_to_string(path.join("operstate")).is_ok_and(|v| v.trim() == "up")
+}
+
 pub fn wifi_status(_state: &AppState) -> (u16, Value) {
     let mut result = serde_json::Map::new();
     let report = ubus::call("zwrt_wlan", "report", Some("{}")).ok();
@@ -158,6 +164,11 @@ pub fn wifi_status(_state: &AppState) -> (u16, Value) {
     }
     result.insert("wifi6_supported".into(), json!(wifi6_supported));
 
+    for (band, iface) in [("2g", "wlan0"), ("5g", "wlan2")] {
+        let active =
+            wifi_onoff != "0" && cfg.get(&format!("main_{band}.disabled")) != "1" && ap_up(iface);
+        result.insert(format!("active_{band}"), json!(active));
+    }
     // Radio config
     result.insert("radio2_disabled".into(), json!(cfg.get("wifi0.disabled")));
     result.insert("radio5_disabled".into(), json!(cfg.get("wifi1.disabled")));

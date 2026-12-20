@@ -18,6 +18,10 @@ import type {
   ScreenStatus,
   DevUISettings,
   EarthSettings,
+  AlertConfigData,
+  AutomationData,
+  GuestWifiData,
+  CellBookmark,
   WireGuardUpdate,
   ClashConnections,
   ClashCore,
@@ -346,6 +350,8 @@ export function mapSignal(d: Record<string, unknown>): SignalInfo {
 
   const info: SignalInfo = {
     service: typeof d.service === 'string' ? d.service : undefined,
+    sim_status: typeof d.sim_status === 'string' ? d.sim_status : undefined,
+    mobile_link: typeof d.mobile_link === 'string' ? d.mobile_link : undefined,
     apn_state: typeof d.apn_state === 'string' ? d.apn_state : undefined,
     type: netType || undefined,
     carrier: (d.network_provider_fullname || d.network_provider) as string | undefined,
@@ -505,6 +511,7 @@ function mapWifi(d: Record<string, unknown>): WifiAll {
   return {
     band_2g: {
       ssid: d.ssid_2g as string | undefined,
+      active: typeof d.active_2g === 'boolean' ? d.active_2g : undefined,
       enabled: d.radio2_disabled !== '1',
       channel: actualChannel2g,
       bandwidth: actualBw2g,
@@ -521,6 +528,7 @@ function mapWifi(d: Record<string, unknown>): WifiAll {
     },
     band_5g: {
       ssid: d.ssid_5g as string | undefined,
+      active: typeof d.active_5g === 'boolean' ? d.active_5g : undefined,
       enabled: d.radio5_disabled !== '1',
       channel: actualChannel5g,
       bandwidth: actualBw5g,
@@ -611,13 +619,20 @@ function mapSmsList(d: unknown): SmsMessage[] {
     const content = String(m.content ?? '')
     return {
       id: Number(m.id ?? 0),
-      number: isUcs2Hex(number) ? decodeUcs2Hex(number) : number,
+      number: decodeSender(number),
       content: isUcs2Hex(content) ? decodeUcs2Hex(content) : content,
       date: m.date != null ? String(m.date) : undefined,
       tag: Number(m.tag ?? 0),
       mem_store: m.mem_store != null ? Number(m.mem_store) : undefined,
     }
   })
+}
+
+function decodeSender(number: string) {
+  if (!isUcs2Hex(number)) return number
+  const decoded = decodeUcs2Hex(number)
+  // A plain numeric short code can look like UCS-2 hex.
+  return /^[0-9]+$/.test(number) && !/^[+*#0-9]+$/.test(decoded) ? number : decoded
 }
 
 function isUcs2Hex(s: string): boolean {
@@ -685,6 +700,7 @@ export const api = {
   firmwareLockSet: (body: { revision: number; enabled: boolean }) => put('/api/firmware/lock', body).then(d => d as unknown as FirmwareLock),
   earth: () => get('/api/screen/earth').then(d => d as unknown as EarthSettings),
   saveEarth: (body: EarthSettings) => req('PUT', '/api/screen/earth', body).then(d => d as unknown as EarthSettings),
+  wallStatus: () => get('/api/screen/wall').then(d => d as unknown as { home: boolean; wake: boolean }),
   screenSettings: () => get('/api/screen/settings').then(d => d as unknown as DevUISettings),
   screenSettingsSet: (body: Omit<DevUISettings, 'revision'> & { expected_revision: number }) => req('PUT', '/api/screen/settings', body).then(d => d as unknown as DevUISettings),
   screenLanguageSet: (language: 'zh' | 'en') => req('PUT', '/api/screen/language', { language }).then(d => d as unknown as DevUISettings),
@@ -789,6 +805,39 @@ export const api = {
   smsSend: (number: string, message: string) => post('/api/sms/send', { number, message }),
   smsDelete: (ids: number[]) => post('/api/sms/delete', { ids }),
   smsRead: (ids: number[]) => post('/api/sms/read', { ids }),
+
+  // Alerts, automation, guest Wi-Fi, cell bookmarks & encrypted backup
+  alertsConfigGet: () => get('/api/alerts/config').then((d) => d as unknown as AlertConfigData),
+  alertsConfigSet: (body: Record<string, unknown>) =>
+    put('/api/alerts/config', body).then((d) => d as unknown as AlertConfigData),
+  alertsTest: () => post('/api/alerts/test').then((d) => d as unknown as AlertConfigData),
+
+  automationGet: () => get('/api/automation').then((d) => d as unknown as AutomationData),
+  automationSet: (body: Record<string, unknown>) =>
+    put('/api/automation', body).then((d) => d as unknown as AutomationData),
+  automationProfile: (profile: 'commute' | 'hotel' | 'eco' | 'desk') =>
+    post('/api/automation/profile', { profile }),
+
+  guestWifiQr: () => post('/api/wifi/guest/qr', {}).then((d) => String(d.code ?? '')),
+  guestWifiGet: () => get('/api/wifi/guest').then((d) => d as unknown as GuestWifiData),
+  guestWifiSet: (body: Record<string, unknown>) =>
+    put('/api/wifi/guest', body).then((d) => d as unknown as GuestWifiData),
+
+  cellBookmarksGet: () =>
+    get('/api/cell/bookmarks').then((d) => ((d as { bookmarks?: CellBookmark[] }).bookmarks ?? [])),
+  cellBookmarkAdd: (body: { name: string; tech: 'nr' | 'lte'; band?: string; pci: number; arfcn: number; rsrp?: number; note?: string }) =>
+    post('/api/cell/bookmarks', body).then((d) => ((d as { bookmarks?: CellBookmark[] }).bookmarks ?? [])),
+  cellBookmarkDelete: (id: number) =>
+    req('DELETE', '/api/cell/bookmarks', { id }).then((d) => ((d as { bookmarks?: CellBookmark[] }).bookmarks ?? [])),
+
+  backupExport: (passphrase: string, include_secrets: boolean) =>
+    post('/api/system/backup', { passphrase, include_secrets }).then(
+      (d) => d as unknown as { bundle: string; files: string[]; created_at: number },
+    ),
+  backupRestore: (passphrase: string, bundle: string) =>
+    post('/api/system/restore', { passphrase, bundle }).then(
+      (d) => d as unknown as { restored: string[]; restart_recommended: boolean },
+    ),
 
   // System
   top: () => get('/api/system/top').then((d) => d as unknown as ProcessListResult),

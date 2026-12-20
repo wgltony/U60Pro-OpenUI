@@ -37,15 +37,15 @@ function UsageTotals({ usage }: { usage: UsagePeriod }) {
   return (
     <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
       <div className="rounded-lg bg-surface2/70 p-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-ok">{t('Download')}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-accent">{t('Download')}</p>
         <p className="tnum mt-1 text-xl font-bold text-ink">{formatBytes(usage.rx_bytes)}</p>
       </div>
       <div className="rounded-lg bg-surface2/70 p-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-accent">{t('Upload')}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-warn">{t('Upload')}</p>
         <p className="tnum mt-1 text-xl font-bold text-ink">{formatBytes(usage.tx_bytes)}</p>
       </div>
       <div className="rounded-lg bg-surface2/70 p-3">
-        <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Total')}</p>
+        <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Total')}</p>
         <p className="tnum mt-1 text-xl font-bold text-ink">{formatBytes(total)}</p>
       </div>
     </div>
@@ -173,8 +173,8 @@ export default function DataTab() {
               ].map(({ label, data: d }) => (
                 <tr key={label} className="border-b border-line/6 last:border-0">
                   <td className="py-2 pr-4 text-ink2">{label}</td>
-                  <td className="tnum py-2 pr-4 text-right text-ok">{formatBytes(d.rx_bytes)}</td>
-                  <td className="tnum py-2 pr-4 text-right text-accent">{formatBytes(d.tx_bytes)}</td>
+                  <td className="tnum py-2 pr-4 text-right text-accent">{formatBytes(d.rx_bytes)}</td>
+                  <td className="tnum py-2 pr-4 text-right text-warn">{formatBytes(d.tx_bytes)}</td>
                   <td className="tnum py-2 pr-4 text-right font-semibold text-ink">
                     {formatBytes(d.rx_bytes + d.tx_bytes)}
                   </td>

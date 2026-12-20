@@ -296,7 +296,11 @@ fn handle_request(mut request: Request, state: &AppState) {
     }
 
     // IMEI is a small, sensitive control protocol, never an upload or arbitrary DIAG API.
-    let body_cap = if path == "/api/imei" {
+    let body_cap = if method == Method::Put && path == "/api/shield/feed" {
+        (crate::shield::LIMIT + crate::shield::HEADER_LIMIT) as u64
+    } else if method == Method::Put && path == "/api/shield/light" {
+        crate::shield::LIMIT as u64
+    } else if path == "/api/imei" {
         4096
     } else {
         1024 * 1024
@@ -318,7 +322,7 @@ fn handle_request(mut request: Request, state: &AppState) {
         respond(
             request,
             413,
-            json!({"ok": false, "error": if path == "/api/imei" { "imei_body_too_large" } else { "request body exceeds 1 MiB" }}),
+            json!({"ok": false, "error": if path == "/api/imei" { "imei_body_too_large" } else if path == "/api/shield/light" || path == "/api/shield/feed" { "HaGeZi list exceeds 10 MiB" } else { "request body exceeds 1 MiB" }}),
             origin_ref,
         );
         return;
@@ -355,6 +359,7 @@ pub fn route(
         (&Method::Get, "/api/screen/lock") => crate::orbit::lock::status(),
         (&Method::Put, "/api/screen/lock") => crate::orbit::lock::update(body),
         (&Method::Put, "/api/screen/earth") => crate::orbit::update(body),
+        (&Method::Get, "/api/screen/wall") => crate::orbit::wall_status(),
         (&Method::Put, "/api/screen/wall/home") => crate::orbit::wall(false, body),
         (&Method::Put, "/api/screen/wall/wake") => crate::orbit::wall(true, body),
         (&Method::Get, "/api/screen/settings") => crate::screen_settings::get(),
@@ -400,13 +405,24 @@ pub fn route(
         (&Method::Get, "/api/device/charge-control") => device_ext::charge_control_get(state),
         (&Method::Put, "/api/device/charge-control") => device_ext::charge_control_set(state, body),
         // Network
+        (&Method::Get, "/api/shield") => crate::shield::get(),
+        (&Method::Put, "/api/shield") => crate::shield::update(body),
+        (&Method::Post, "/api/shield/action") => crate::shield::action(body),
+        (&Method::Put, "/api/shield/light") => crate::shield::install(body),
+        (&Method::Put, "/api/shield/feed") => crate::shield::select(body),
         (&Method::Get, "/api/monitor") => crate::monitor::get(),
         (&Method::Put, "/api/monitor") => crate::monitor::update(body),
         (&Method::Post, "/api/monitor/action") => crate::monitor::action(state, body),
+        (&Method::Get, "/api/automation") => crate::automation::get(),
+        (&Method::Put, "/api/automation") => crate::automation::update(state, body),
+        (&Method::Post, "/api/automation/profile") => crate::automation::apply_profile(state, body),
         (&Method::Get, "/api/network/clients") => network_ext::network_clients(state),
         // WiFi
         (&Method::Get, "/api/wifi/status") => wifi::wifi_status(state),
         (&Method::Put, "/api/wifi/settings") => wifi::wifi_set(state, body),
+        (&Method::Post, "/api/wifi/guest/qr") => crate::share::guest_qr(),
+        (&Method::Get, "/api/wifi/guest") => crate::guest_wifi::get(),
+        (&Method::Put, "/api/wifi/guest") => crate::guest_wifi::update(body),
         (&Method::Get, "/api/system/logs") => crate::agent_log::get(),
         (&Method::Get, "/api/wifi/blocked") => wifi::blocked_get(),
         (&Method::Put, "/api/wifi/blocked") => wifi::blocked_set(body),
@@ -420,10 +436,13 @@ pub fn route(
         }
         (&Method::Get, "/api/modem/capabilities") => cell::modem_capabilities(state),
         (&Method::Put, "/api/modem/network-mode") => cell::modem_network_mode_set(state, body),
-        // SMS
+        // SMS & Alerts
         (&Method::Get, "/api/sms/alerts") => crate::alerts::status(),
         (&Method::Put, "/api/sms/alerts") => crate::alerts::update(body),
         (&Method::Post, "/api/sms/alerts/test") => crate::alerts::test(),
+        (&Method::Get, "/api/alerts/config") => crate::alerts::config_get(),
+        (&Method::Put, "/api/alerts/config") => crate::alerts::config_update(body),
+        (&Method::Post, "/api/alerts/test") => crate::alerts::test(),
         (&Method::Get, "/api/sms/capabilities") => sms::sms_capabilities(state),
         (&Method::Post, "/api/sms/list") => sms::sms_list(state, body),
         (&Method::Post, "/api/sms/send") => sms::sms_send(state, body),
@@ -435,7 +454,10 @@ pub fn route(
         // Shared protected IMEI controller. GET is cached only; explicit actions are queued.
         (&Method::Get, "/api/imei") => (200, crate::imei::status()),
         (&Method::Post, "/api/imei") => imei_post(body),
-        // Cell / band lock
+        // Cell / band lock & bookmarks
+        (&Method::Get, "/api/cell/bookmarks") => crate::cell_bookmarks::list(),
+        (&Method::Post, "/api/cell/bookmarks") => crate::cell_bookmarks::add(body),
+        (&Method::Delete, "/api/cell/bookmarks") => crate::cell_bookmarks::delete(body),
         (&Method::Post, "/api/cell/lock/nr") => cell::cell_lock_nr(state, body),
         (&Method::Post, "/api/cell/lock/lte") => cell::cell_lock_lte(state, body),
         (&Method::Post, "/api/cell/lock/reset") => cell::cell_lock_reset(state),
@@ -468,6 +490,9 @@ pub fn route(
         (&Method::Put, "/api/admin/services") => crate::admin_services::put(body),
         (&Method::Get, "/api/firmware/lock") => crate::firmware_lock::get(),
         (&Method::Put, "/api/firmware/lock") => crate::firmware_lock::put(body),
+        // Encrypted config backup / restore
+        (&Method::Post, "/api/system/backup") => crate::backup::export(body),
+        (&Method::Post, "/api/system/restore") => crate::backup::restore(body),
         // USB
         (&Method::Get, "/api/usb/status") => usb::usb_status(state),
         (&Method::Put, "/api/usb/mode") => usb::usb_mode_set(state, body),

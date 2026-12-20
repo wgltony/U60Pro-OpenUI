@@ -10,7 +10,7 @@ static int ob_cell_bad(void) {
 }
 static const char *ob_service(void) {
   if(!data.toolbox.has||stale())return L("Updating","正在更新");
-  if(data.toolbox.sim==0||ob_state("absent"))return L("No SIM","未插 SIM 卡");
+  if(data.toolbox.sim==0||ob_state("absent"))return L("SIM not detected","未识别 SIM 卡");
   if(ob_state("pin"))return L("SIM PIN needed","需要 SIM PIN");
   if(ob_state("puk"))return L("SIM PUK needed","需要 SIM PUK");
   if(ob_state("limited"))return L("Emergency only","仅限紧急呼叫");
@@ -23,6 +23,7 @@ static const char *ob_service(void) {
 static const char *ob_apn_label(void) {
   const char *s=data.toolbox.apn_state;
   if(!data.toolbox.has||stale())return "--";
+  if(!strcmp(s,"registration"))return L("Waiting for service","等待运营商注册");
   if(!strcmp(s,"learned"))return L("Saved for this SIM","已记住本卡配置");
   if(!strcmp(s,"off"))return L("Switching off","未开启自动切换");
   if(!strcmp(s,"verifying"))return L("Verifying APN","正在验证 APN");
@@ -37,7 +38,7 @@ static const char *ob_apn_label(void) {
 static const char *ob_advice(void) {
   const struct toolbox_info *h=&data.toolbox;
   if(!h->has||stale())return L("Waiting for fresh information","请等待新的基带读数");
-  if(h->sim==0||ob_state("absent"))return L("Check the tray and card orientation","请检查 SIM 卡方向和卡槽接触");
+  if(h->sim==0||ob_state("absent"))return L("Power off before inserting a SIM","请关机插卡，识卡前无需修改 APN");
   if(ob_state("pin")||ob_state("puk"))return L("Unlock SIM first. Do not guess.","请先解锁 SIM 卡，不要猜测密码");
   if(ob_state("search")||ob_state("limited"))return L("Check coverage and band locks","先检查覆盖和锁频，再检查套餐");
   if(ob_state("disabled"))return L("Enable data before testing APN","请先开启移动数据再检查 APN");
@@ -67,6 +68,20 @@ static int ob_matched(void) {
   const struct orbit_live *v=&data.live;
   return v->has&&!stale()&&(orbit_relay()?v->source==(data.uplink.state=='g'?'g':'r'):v->source=='c'&&!ob_cell_bad());
 }
+static int ob_data_off(void) {
+  return !stale()&&data.toolbox.has&&(!strcmp(data.toolbox.mobile_link,"disabled")||ob_state("disabled"));
+}
+static const char *ob_data_label(void) {
+  const char *link=data.toolbox.mobile_link;
+  if(!data.toolbox.has||stale())return "--";
+  if(ob_data_off())return L("Off","已关闭");
+  if(!strcmp(link,"online")&&ob_cell_ok())return L("Online","已连接");
+  if(!strcmp(link,"offline"))return L("On · offline","已开 · 未连接");
+  return "--";
+}
+static int ob_no_radio(void) {
+  return !stale()&&data.toolbox.has&&(data.toolbox.sim==0||ob_state("absent")||ob_state("pin")||ob_state("puk")||ob_state("limited")||ob_state("search"));
+}
 static void ob_sim_page(void) {
   char s[128];const struct toolbox_info *h=&data.toolbox;
   ob_title(L("SIM & APN","SIM 与 APN"),L("Health  ›","网络检查  ›"),"ob-health");
@@ -75,11 +90,16 @@ static void ob_sim_page(void) {
   ob_text(23,101,274,22,ob_cell_ok()?"mint head":"amber head",ob_service());
   ob_text(24,137,275,13,"medium",ob_advice());
   ob_panel(10,173,300,116,"");
-  ob_text(23,183,270,13,"soft",L("Carrier / radio","运营商 / 制式"));
-  if(!stale()&&h->has&&h->sim!=0&&*h->radio)snprintf(s,sizeof(s),"%s   ·   %s",ob_value(h->carrier),h->radio);else strcpy(s,"--");
-  ob_text(23,202,270,16,"head",s);
-  ob_text(23,236,270,13,"soft",L("APN on SIM change","换卡自动切换 APN"));
-  ob_text(23,255,270,16,"azure head",ob_apn_label());
-  ob_row(297,62,L("Manage APNs","扫码管理 APN"),L("Sign in on your phone","手机登录 · 自动切换与手动选择"),"ob-apn","#76bdff");
+  const char *card=ob_no_radio()?ob_service():!strcmp(h->sim_status,"ready")?L("Ready","已识别"):"--";
+  if(!stale()&&h->has&&!ob_no_radio()&&*h->radio)snprintf(s,sizeof(s),"%s · %s",ob_value(h->carrier),h->radio);
+  else strcpy(s,"--");
+  const char *values[]={!strcmp(h->sim_status,"ready")?L("Ready","已识别"):card,ob_data_label(),s,ob_apn_label()};
+  const char *names[]={L("SIM card","SIM 卡"),L("Mobile data","移动数据"),L("Carrier / mode","运营商 / 制式"),L("Auto APN","自动 APN")};
+  for(int i=0;i<4;i++) {
+    int x=22+144*(i%2),y=180+53*(i/2);
+    ob_text(x,y,134,12,"soft fine",names[i]);
+    ob_text(x,y+19,136,14,i==1&&ob_data_off()?"amber head":i==3?"ice medium":"head",stale()?"--":values[i]);
+  }
+  ob_row(297,62,L("Mobile data & APN","移动数据与 APN"),ob_data_off()?L("Scan to enable after SIM detection","扫码登录 · 识卡后可开启移动数据"):L("Scan to manage SIM profiles","扫码登录 · 自动切换与手动选择"),"ob-apn","#76bdff");
   ob_row(366,62,L("Compare locations","摆位对比"),L("Signal and stability · no data test","信号和稳定性 · 不消耗测速流量"),"ob-compare","#57e4ce");
 }

@@ -2,15 +2,15 @@
 import { Suspense, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useAlerts, useHome } from './HomeContext'
 import {
-  IMessage, IActivity, IBattery, IBolt, ICpu, IGauge, IGlobe, IHome, IMonitor, IMoon, IPower, IRestart, ISignal, ISim, ISun, IThermo, IWifi, IX,
+  IShield, IMessage, IActivity, IBattery, IBolt, ICpu, IGauge, IGlobe, IHome, IMonitor, IMoon, IPower, IRestart, ISignal, ISim, ISun, IThermo, IWifi, IX,
 } from '../icons'
 import { Spinner } from '../ui/primitives'
 import { powerAction } from './power'
 import { serviceLabel } from '../data/cellular'
-import { formatSpeed } from '../format'
+import { formatSpeed, qualityText, rsrpQuality } from '../format'
 import { N_, t, type Lang } from '../i18n'
 
-export type Group = 'home' | 'uplink' | 'signal' | 'network' | 'proxy' | 'modem' | 'devui' | 'system' | 'sms' | 'plus'
+export type Group = 'home' | 'uplink' | 'signal' | 'network' | 'proxy' | 'modem' | 'devui' | 'system' | 'sms' | 'plus' | 'shield'
 
 type NavIcon = (p: { size?: number; className?: string }) => ReactNode
 
@@ -18,13 +18,14 @@ export const NAV: { id: Group; label: string; hint: string; icon: NavIcon }[] = 
   { id: 'home', label: N_('Home'), hint: N_('Status at a glance'), icon: (p) => <IHome {...p} /> },
   { id: 'uplink', label: N_('Wi-Fi repeater'), hint: N_('Manage upstream Wi-Fi networks'), icon: (p) => <IWifi {...p} /> },
   { id: 'proxy', label: N_('Proxy'), hint: N_('WireGuard and Clash'), icon: (p) => <IActivity {...p} /> },
+  { id: 'shield', label: N_('DNS shield'), hint: N_('Rules and exceptions'), icon: (p) => <IShield {...p} /> },
   { id: 'network', label: N_('Network'), hint: N_('Clients, Wi-Fi and relay'), icon: (p) => <IGlobe {...p} /> },
   { id: 'sms', label: N_('SMS'), hint: N_('Inbox and push alerts'), icon: (p) => <IMessage {...p} /> },
   { id: 'plus', label: N_('Monitor'), hint: N_('Usage, limits and schedules'), icon: (p) => <IGauge {...p} /> },
   { id: 'signal', label: N_('Signal'), hint: N_('Radio metrics and locking'), icon: (p) => <ISignal {...p} /> },
-  { id: 'modem', label: N_('Modem'), hint: N_('APN, eSIM, data, TTL and SMS'), icon: (p) => <ISim {...p} /> },
+  { id: 'modem', label: N_('Modem'), hint: N_('APN, eSIM, data and TTL'), icon: (p) => <ISim {...p} /> },
   { id: 'devui', label: N_('DevUI'), hint: N_('The device screen'), icon: (p) => <IMonitor {...p} /> },
-  { id: 'system', label: N_('System'), hint: N_('Metrics, tools and settings'), icon: (p) => <IGauge {...p} /> },
+  { id: 'system', label: N_('System'), hint: N_('Metrics, tools and settings'), icon: (p) => <ICpu {...p} /> },
 ]
 
 /** The phone's bottom bar: these four, then "More" for the rest. */
@@ -93,7 +94,7 @@ function StatusStrip({ onNavigate, className = '' }: { onNavigate: (g: Group) =>
   const mem = data.memory
   const temp = data.thermal?.cpu_temp_c
   const rsrp = sig?.nr_carriers?.[0]?.rsrp ?? sig?.lte_carriers?.[0]?.rsrp ?? sig?.rsrp
-  const tone = rsrp == null ? 'text-ink3' : rsrp >= -95 ? 'text-ok' : rsrp >= -110 ? 'text-warn' : 'text-danger'
+  const tone = qualityText(rsrpQuality(rsrp))
 
   return (
     <div className={`no-scrollbar flex min-w-0 items-center gap-0.5 overflow-x-auto ${className}`}>
@@ -104,8 +105,8 @@ function StatusStrip({ onNavigate, className = '' }: { onNavigate: (g: Group) =>
       </StatusChip>
       {spd && (
         <StatusChip title={t('Throughput')}>
-          <span className="tnum text-ok">↓ {formatSpeed(spd.rx_bps)}</span>
-          <span className="tnum text-accent">↑ {formatSpeed(spd.tx_bps)}</span>
+          <span className="tnum text-accent">↓ {formatSpeed(spd.rx_bps)}</span>
+          <span className="tnum text-warn">↑ {formatSpeed(spd.tx_bps)}</span>
         </StatusChip>
       )}
       {batt && (

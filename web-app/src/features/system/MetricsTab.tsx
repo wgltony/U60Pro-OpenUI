@@ -141,6 +141,46 @@ function ChargeControlCard() {
           </div>
         </div>
 
+        <div className="space-y-2.5 border-t border-line/8 pt-3">
+          <div className="flex items-center justify-between gap-2">
+            <div>
+              <p className="text-[13px] font-medium text-ink">{t('Thermal charge protection')}</p>
+              <p className="text-[12px] text-ink2">
+                {cc.thermal_throttled
+                  ? t('Paused due to high battery temperature (resumes at 38°C)')
+                  : t('Pause charging at 43°C and resume at 38°C to prevent swelling')}
+              </p>
+            </div>
+            <Toggle
+              checked={!!cc.thermal_protect}
+              disabled={busy || !cc.battery_available}
+              onChange={(v) => apply({ thermal_protect: v })}
+              label={t('Thermal charge protection')}
+            />
+          </div>
+          {cc.charge_limit_enabled && (
+            <div className="flex items-center justify-between gap-2 border-t border-line/8 pt-2.5">
+              <div>
+                <p className="text-[13px] font-medium text-ink">{t('One-time top-up to 100%')}</p>
+                <p className="text-[12px] text-ink2">
+                  {cc.top_up
+                    ? t('Active — charging to 100%, then auto-resumes limit on unplug')
+                    : t('Charge fully once before travel without changing your saved limit')}
+                </p>
+              </div>
+              <Button
+                size="sm"
+                variant={cc.top_up ? 'primary' : 'outline'}
+                loading={busy}
+                disabled={!cc.charger_available}
+                onClick={() => apply({ top_up: !cc.top_up })}
+              >
+                {cc.top_up ? t('Cancel top-up') : t('Top up once')}
+              </Button>
+            </div>
+          )}
+        </div>
+
         <p className="text-[11px] leading-snug text-ink3">
           {t('Firmware note: the charger switch is inverted (enable = stop). Charging auto-resumes when the charger is unplugged or the limit is disabled.')}
         </p>

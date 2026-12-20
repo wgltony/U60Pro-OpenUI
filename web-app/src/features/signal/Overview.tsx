@@ -191,7 +191,7 @@ function CarrierTable({ carriers, tech }: { carriers: CarrierComponent[]; tech: 
               <div className="grid grid-cols-4 gap-2">
                 {metrics.map((m) => (
                   <div key={m.label}>
-                    <p className="text-[9px] font-bold uppercase tracking-wider text-ink3">{m.label}</p>
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-ink3">{m.label}</p>
                     <p className={`tnum text-sm font-bold ${m.cls}`}>{m.value ?? '\u2014'}</p>
                   </div>
                 ))}
@@ -248,21 +248,21 @@ export default function Overview() {
       <Card>
         <div className="flex flex-wrap items-center gap-x-6 gap-y-3">
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Connection')}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Connection')}</p>
             <p className={`mt-0.5 text-sm font-bold ${data.no_sim ? 'text-warn' : 'text-ink'}`}>
               {data.type || serviceLabel(data) || '—'}
             </p>
           </div>
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Provider')}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Provider')}</p>
             <p className="mt-0.5 text-sm font-medium text-ink">{data.carrier ?? '\u2014'}</p>
           </div>
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Cell ID')}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Cell ID')}</p>
             <p className="tnum mt-0.5 font-mono text-[13px] text-ink2">{data.cell_id ?? '\u2014'}</p>
           </div>
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Carriers')}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Carriers')}</p>
             <p className="mt-0.5 text-sm text-ink2">
               {hasNR ? `${data.nr_carriers.length} NR` : ''}
               {hasNR && hasLTE ? ' + ' : ''}
@@ -271,10 +271,10 @@ export default function Overview() {
             </p>
           </div>
           <div>
-            <p className="text-[10px] font-semibold uppercase tracking-wider text-ink3">{t('Bandwidth')}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-wider text-ink3">{t('Bandwidth')}</p>
             <p className="tnum mt-0.5 text-sm font-bold text-ink">{formatBandwidthMHz(totalBw)}</p>
             {hasNR && hasLTE && (
-              <p className="tnum text-[10px] text-ink3">
+              <p className="tnum text-[11px] text-ink3">
                 NR {formatBandwidthMHz(nrBw)} + LTE {formatBandwidthMHz(lteBw)}
               </p>
             )}
@@ -297,10 +297,10 @@ export default function Overview() {
           <div>
             <p className="mb-1.5 font-semibold text-ink">RSRP (dBm)</p>
             <div className="space-y-0.5 text-ink2">
-              <div className="flex justify-between"><span className="text-ok">{t('Excellent')}</span><span className="tnum text-ink3">&gt; -80</span></div>
-              <div className="flex justify-between"><span className="text-ok">{t('Good')}</span><span className="tnum text-ink3">{t('{min} to {max}', { min: '-80', max: '-90' })}</span></div>
-              <div className="flex justify-between"><span className="text-warn">{t('Fair')}</span><span className="tnum text-ink3">{t('{min} to {max}', { min: '-90', max: '-100' })}</span></div>
-              <div className="flex justify-between"><span className="text-danger">{t('Poor')}</span><span className="tnum text-ink3">&lt; -100</span></div>
+              <div className="flex justify-between"><span className="text-ok">{t('Excellent')}</span><span className="tnum text-ink3">≥ -85</span></div>
+              <div className="flex justify-between"><span className="text-ok">{t('Good')}</span><span className="tnum text-ink3">{t('{min} to {max}', { min: '-85', max: '-95' })}</span></div>
+              <div className="flex justify-between"><span className="text-warn">{t('Fair')}</span><span className="tnum text-ink3">{t('{min} to {max}', { min: '-95', max: '-105' })}</span></div>
+              <div className="flex justify-between"><span className="text-danger">{t('Poor')}</span><span className="tnum text-ink3">&lt; -105</span></div>
             </div>
           </div>
           <div>

@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { Alerts } from '../plus/Alerts'
 import { api } from '../../data/api'
 import { locale, t, tm } from '../../i18n'
@@ -25,6 +25,7 @@ function formatDate(d?: string) {
 }
 
 export default function SmsTab() {
+  const loadId = useRef(0)
   const [box, setBox] = useState(BOX_INBOX)
   const [messages, setMessages] = useState<SmsMessage[]>([])
   const [loading, setLoading] = useState(true)
@@ -40,15 +41,18 @@ export default function SmsTab() {
   }, [])
 
   const load = useCallback(async () => {
+    const id = ++loadId.current
     setLoading(true)
     try {
       const all = await api.smsList()
+      if (loadId.current !== id) return
       setMessages(all.filter((message) => box === BOX_INBOX ? message.tag === 0 || message.tag === 1 : message.tag === 2 || message.tag === 3))
     } catch (e) {
+      if (loadId.current !== id) return
       toastError(e, t('SMS unavailable'))
       setMessages([])
     } finally {
-      setLoading(false)
+      if (loadId.current === id) setLoading(false)
     }
   }, [box])
 
@@ -60,8 +64,9 @@ export default function SmsTab() {
   async function markRead(id: number) {
     try {
       await api.smsRead([id])
-    } catch {
-      /* ignore */
+      setMessages((ms) => ms.map((x) => (x.id === id ? { ...x, tag: 0 } : x)))
+    } catch (e) {
+      toastError(e, t('Could not mark as read'))
     }
   }
 
@@ -81,15 +86,26 @@ export default function SmsTab() {
   function openMsg(m: SmsMessage) {
     setSelected(m)
     if (m.tag === 1) {
-      markRead(m.id)
-      setMessages((ms) => ms.map((x) => (x.id === m.id ? { ...x, tag: 0 } : x)))
+      void markRead(m.id)
     }
+  }
+
+  const valid = /^[+*#0-9]{1,32}$/.test(to) && !!text.trim() && text.length <= 160
+  function compose(number: string) {
+    if (sending) return
+    setText('')
+    setTo(number)
+    setSelected(null)
+    setComposing(true)
   }
 
   async function send(e: React.FormEvent) {
     e.preventDefault()
+    if (sending || !valid) return
     setSending(true)
     try {
+      if (!(await confirm({ title: t('Send SMS to {number}?', { number: to }),
+        body: t('Your carrier may charge for this message.'), confirmLabel: t('Send') }))) return
       await api.smsSend(to, text)
       toast(t('Message sent'))
       setTo('')
@@ -121,7 +137,7 @@ export default function SmsTab() {
   return (
     <div className="space-y-3">
       <Alerts />
-      <div className="flex items-center justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-2">
         <Segmented
           options={[
             { value: String(BOX_INBOX), label: unread > 0 ? t('Inbox ({count})', { count: unread }) : t('Inbox') },
@@ -129,30 +145,30 @@ export default function SmsTab() {
           ]}
           value={String(box)}
           onChange={(v) => {
+            if (sending) return
             setBox(Number(v))
             setSelected(null)
           }}
         />
-        <Button
-          variant="primary"
-          onClick={() => {
-            setComposing(true)
-            setSelected(null)
-          }}
-        >
-          <IPlus size={14} /> {t('New')}
-        </Button>
+        <div className="flex gap-2">
+          <Button size="sm" disabled={loading || sending} onClick={() => { setSelected(null); void load() }}>{t('Refresh')}</Button>
+          <Button size="sm" variant="primary" disabled={composing} onClick={() => compose('')}>
+            <IPlus size={14} /> {t('New')}
+          </Button>
+        </div>
       </div>
 
       {composing && (
         <Card title={t('New message')}>
           <form onSubmit={send} className="space-y-2.5">
             <Field label={t('To')}>
-              <Input value={to} onChange={(e) => setTo(e.target.value)} required placeholder="+61400000000" inputMode="tel" />
+              <Input disabled={sending} maxLength={32} value={to} onChange={(e) => setTo(e.target.value)} required placeholder="+61400000000" inputMode="tel" />
             </Field>
             <Field label={t('Message')}>
               <textarea
                 value={text}
+                disabled={sending}
+                maxLength={160}
                 onChange={(e) => setText(e.target.value)}
                 required
                 rows={4}
@@ -161,10 +177,10 @@ export default function SmsTab() {
               />
             </Field>
             <div className="flex items-center gap-2">
-              <Button type="submit" variant="primary" loading={sending} disabled={!to || !text}>
+              <Button type="submit" variant="primary" loading={sending} disabled={!valid || sending}>
                 {t('Send')}
               </Button>
-              <Button type="button" variant="ghost" onClick={() => setComposing(false)}>
+              <Button type="button" variant="ghost" disabled={sending} onClick={() => { setTo(''); setText(''); setComposing(false) }}>
                 {t('Cancel')}
               </Button>
               <span className="tnum ml-auto text-[11px] text-ink3">{text.length}/160</span>
@@ -228,11 +244,8 @@ export default function SmsTab() {
               {box === BOX_INBOX && (
                 <Button
                   variant="outline"
-                  onClick={() => {
-                    setComposing(true)
-                    setTo(selected.number)
-                    setSelected(null)
-                  }}
+                  disabled={composing}
+                  onClick={() => compose(selected.number)}
                 >
                   {t('Reply')}
                 </Button>
